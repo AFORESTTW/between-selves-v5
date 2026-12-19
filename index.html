@@ -894,11 +894,44 @@ void main(){ o = vec4(uv,0.,1.); }`;
   }
   resize();
 
-  // 自動滴墨（不接收手指）
+  // 自動滴墨
   const pal = [[.13, .22, .75], [.6, .58, .04], [.08, .38, .1], [.42, .12, .05], [.3, .36, .7], [.03, .06, .35], [0, 0, 0]];
   const pick = () => pal[Math.random() * pal.length | 0];
   const drops = [];
   const addDrop = (x, y) => drops.push({ x, y, c: pick(), s: .12 + Math.random() * .12 });
+
+  // v5.2：手指順帶影響背景——點擊滴墨、拖拉暈染，照 ink-flow-v2 原型的程式（pointerdown／move／up）逐行移植
+  // 只「旁聽」手指位置：passive、不 preventDefault、不搶 pointer capture，原本的點擊／滑動／震動完全不受影響
+  const Mo = { x: .5, y: .5, on: 0, vx: 0, vy: 0, ink: pick(), down: false, moved: 0, lx: 0, ly: 0, lt: 0, id: null };
+  // 原型用 innerWidth／innerHeight（它的畫布就是整個視窗）；這裡畫布是 100lvh，用畫布實際範圍換算，結果相同
+  const toUV = (cx, cy) => { const r = cv.getBoundingClientRect(); return [(cx - r.left) / r.width, 1 - (cy - r.top) / r.height]; };
+  function pDown(cx, cy, id) {
+    const [x, y] = toUV(cx, cy);
+    Object.assign(Mo, { x, y, lx: x, ly: y, lt: performance.now(), down: true, moved: 0, ink: pick(), id });
+  }
+  function pMove(cx, cy) {
+    if (!Mo.down) return;
+    const [x, y] = toUV(cx, cy); const t = performance.now(); const dt = Math.max(8, t - Mo.lt) / 1000;
+    let vx = (x - Mo.lx) / dt, vy = (y - Mo.ly) / dt; const s = Math.hypot(vx, vy), mx = 2.5;
+    if (s > mx) { vx *= mx / s; vy *= mx / s; }
+    Mo.moved += Math.hypot((x - Mo.lx) * innerWidth, (y - Mo.ly) * innerHeight);
+    Object.assign(Mo, { x, y, vx: vx * .35, vy: vy * .35, lx: x, ly: y, lt: t, on: 1 });
+  }
+  function pUp() {
+    if (Mo.down && Mo.moved < 8) addDrop(Mo.x, Mo.y);   // 原型：移動不到 8px 就算點擊 → 滴一滴
+    Mo.down = false; Mo.on = 0; Mo.id = null;
+  }
+  DBG.touch = Mo; DBG.drops = drops;   // 調整用：主控台看 Visual.DBG.touch（手指狀態）、Visual.DBG.drops（等著滴下的墨）
+  const listen = { capture: true, passive: true };
+  addEventListener('touchstart', e => { const t = e.changedTouches[0]; if (e.touches.length === 1) pDown(t.clientX, t.clientY, t.identifier); }, listen);
+  addEventListener('touchmove', e => { for (const t of e.changedTouches) if (t.identifier === Mo.id) pMove(t.clientX, t.clientY); }, listen);
+  addEventListener('touchend', e => { for (const t of e.changedTouches) if (t.identifier === Mo.id) pUp(); }, listen);
+  addEventListener('touchcancel', e => { for (const t of e.changedTouches) if (t.identifier === Mo.id) pUp(); }, listen);   // 原型 pointercancel 也走 up
+  // 電腦滑鼠（觸控螢幕走上面的 touch，避免重複）
+  addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 0) pDown(e.clientX, e.clientY, 'mouse'); }, listen);
+  addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && Mo.id === 'mouse') pMove(e.clientX, e.clientY); }, listen);
+  addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && Mo.id === 'mouse') pUp(); }, listen);
+  addEventListener('pointercancel', e => { if (e.pointerType === 'mouse' && Mo.id === 'mouse') pUp(); }, listen);
 
   // 玻璃元素：[選擇器, 折射強度, 霧化程度, 圓形]
   const GLASS = [
@@ -949,7 +982,7 @@ void main(){ o = vec4(uv,0.,1.); }`;
     gl.useProgram(PV.p); const L = PV.L;
     bindT(0, vel.r.t); gl.uniform1i(L.uVel, 0);
     gl.uniform1f(L.uEnc, ENC); gl.uniform1f(L.uDt, dt); gl.uniform1f(L.uTime, T); gl.uniform1f(L.uAspect, A); gl.uniform1f(L.uCurl, P.curl);
-    gl.uniform3f(L.uMouse, .5, .5, 0); gl.uniform2f(L.uMouseVel, 0, 0); gl.uniform3fv(L.uDrop, drop);
+    gl.uniform3f(L.uMouse, Mo.x, Mo.y, Mo.on); gl.uniform2f(L.uMouseVel, Mo.vx * dt * 6, Mo.vy * dt * 6); gl.uniform3fv(L.uDrop, drop);
     draw(vel.w); vel.swap();
     // 座標場
     if (hasF) {
@@ -965,9 +998,10 @@ void main(){ o = vec4(uv,0.,1.); }`;
     gl.uniform1f(D.uEnc, ENC); gl.uniform2f(D.uTx, 1 / ink.r.w, 1 / ink.r.h); gl.uniform1f(D.uDt, dt);
     gl.uniform1f(D.uDiff, P.diff * .6); gl.uniform1f(D.uFade, .0006 + P.rest * .004);
     gl.uniform1f(D.uAspect, A); gl.uniform1f(D.uTime, T);
-    gl.uniform3f(D.uMouse, .5, .5, 0); gl.uniform3f(D.uMouseInk, 0, 0, 0);
+    gl.uniform3f(D.uMouse, Mo.x, Mo.y, Mo.on); gl.uniform3fv(D.uMouseInk, Mo.ink);
     gl.uniform3fv(D.uDrop, drop); gl.uniform3fv(D.uDropInk, dink);
     draw(ink.w); ink.swap();
+    Mo.vx *= .6; Mo.vy *= .6;   // 原型：每一格畫面推力剩 0.6 倍
     }
     // 顯示（含玻璃）
     const sx = cv.width / cv.clientWidth, sy = cv.height / cv.clientHeight;

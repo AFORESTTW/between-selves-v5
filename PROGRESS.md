@@ -5,7 +5,7 @@
 
 ## 目前位置
 
-**第二階段 · v5.1 已推到 v5 網址（版權小字＋三款 QR）；等落把 QR 印出來實測、挑一款**
+**第二階段 · v5.1 已在 v5 網址；v5.2（手指影響墨流背景）本機做好，等落確認後推到 v5 網址（tag v5.2）**
 
 ### 三個網址（舊的不能再動）
 - v3（第一階段）：https://aforesttw.github.io/between-selves/ → repo `between-selves`（git remote `origin`）。**落指定不改舊連結，不要再推到 origin**
@@ -158,3 +158,17 @@ repo：https://github.com/AFORESTTW/between-selves（public，`main` 根目錄�
   - 掃描模擬的讀取順序已用「從方塊解回網址」驗證過（兩種尺寸都解出正確網址）；segno 把 (8, n-9) 標成格式格是誤標，腳本已修正
 - ⚠ 這只是電腦模擬，**一定要印出來用 iPhone 相機、Android 相機、LINE 各掃一次**；C 是反白，最可能有手機掃不到
 - 選做：每首歌一張單曲 QR（`#/a/a1/t/t01`），建議用 A 風格，等落決定
+
+### v5.2（本機，2026-12-20）：手指順帶影響背景
+- 落要求：點一下加一滴墨、拖動可以暈染；**不改原有操作邏輯**，只是操作時順帶影響背景
+- 備份：`versions/index-v5.1.html`（＝ tag v5.1 的 index.html）
+- 做法：只改 `Ink` 模組（墨流背景），主程式一行沒動
+  - 在 window 上加 passive、capture 的 touch／滑鼠監聽，只讀手指位置：不 preventDefault、不 stopPropagation、不搶 pointer capture
+  - **落指定用 `Downloads/ink-flow-v2.html` 原型的點擊和拖拉**（2026-12-20 改成逐行照原型）：
+    - 點擊：放開時移動不到 8px（不限時間）→ 在那裡滴一滴墨（顏色隨機取墨流色盤）
+    - 拖拉：一移動就開始攪動（推速度場＋帶墨色），速度上限 2.5、乘 0.35；每格畫面推力剩 0.6 倍
+    - 跟原型唯一不同：原型畫布 `touch-action:none`（拖了不會捲動），這裡不能改原本操作，所以拖動時頁面照常捲動、背景順便被攪動
+    - 除錯：主控台 `Visual.DBG.touch`（手指狀態）、`Visual.DBG.drops`（等著滴的墨）
+  - shader 原本就有 uMouse／uMouseVel／uMouseInk 接口（v4 時固定為 0），這次接上
+- 本機測試（手機尺寸，照原型版）：點一下墨滴位置正確；拖拉一移動就攪動、放開不多滴、停住 0.05 秒推力幾乎歸零；移動 < 8px 仍算點擊；開歌單→點別首留在歌單頁→點同一首開播放器→下一首→關閉→返回都正常，6 次各震一下；主控台無錯誤
+- ⚠ 要在真手機上試：iOS／Android 捲動時手指軌跡是否順、會不會變燙
