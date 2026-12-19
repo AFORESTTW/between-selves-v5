@@ -1,0 +1,1550 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050507">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
+<title>展覽聆聽頁 v3</title>
+<meta name="claude:search" content="A phone-first music listening page for an exhibition, modeled on a streaming app. Visitors pick one of three playlists, tap tracks to play them while staying on the playlist, scrub from the mini player, and open a full player that shows the creator bio, concept and message. Dark theme with album-colored gradients and push and sheet transitions.">
+<style>
+/* =========================================================
+   視覺風格變數 —— 之後拿到視覺風格，主要改這一區
+   ========================================================= */
+:root{
+  --bg:#0e0e10; --surface:#18181c; --surface-2:#232329;
+  --text:#f3f2ef; --text-2:#a3a3aa; --line:rgba(255,255,255,.08);
+  --accent:#efe8d8; --accent-ink:#141414;
+  --album:#3e5a6b;
+  --radius:16px; --radius-s:8px;
+  --font:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+  --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
+  --mini-h:64px;
+  --ease-sheet:cubic-bezier(.32,.72,0,1);   /* iOS / Spotify 的抽屜曲線 */
+  /* v4：標題字（思源宋體粗體＝Noto Serif TC 700；載入前先用系統宋體） */
+  --font-title:"Noto Serif TC","Songti TC","Source Han Serif TC","STSong","PMingLiU",serif;
+  --ink-text:#f2eee6;                       /* 活字標題的墨色 */
+  --page-bg:#050507;                        /* 墨流後面的底色 */
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--page-bg);-webkit-text-size-adjust:100%}
+body{font-family:var(--font);color:var(--text);background:var(--page-bg);font-size:16px;line-height:1.55;
+  min-height:100dvh;-webkit-font-smoothing:antialiased;overscroll-behavior-y:none;overflow-x:clip}
+img{display:block;-webkit-touch-callout:none;user-select:none;-webkit-user-drag:none}
+svg{display:block}
+[hidden]{display:none!important}
+html.lock,html.lock body{overflow:hidden}
+
+/* 所有可以點的東西 */
+[data-act]{position:relative;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  user-select:none;-webkit-user-select:none;outline:none}
+[data-act]:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+.tap{transition:transform .12s ease,background-color .12s ease,opacity .12s ease}
+.tap:active{transform:scale(.97);opacity:.85}
+/* iOS 觸覺：疊在按鈕上的透明開關（見 JS 的 Haptics） */
+.hx{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;z-index:5;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;border-radius:inherit}
+
+/* ---------- 載入畫面 ---------- */
+/* v4：透明，直接看到後面的墨流；只留標題（從粒子聚成字再浮現） */
+#splash{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:22px;background:transparent;transition:opacity .7s ease,visibility .7s}
+#splash.done{opacity:0;visibility:hidden}
+.splash-title{font-family:var(--font-title);font-weight:700;color:var(--ink-text);text-align:center;
+  filter:blur(5px);transition:filter 1.6s ease}
+#splash.show-title .splash-title{filter:blur(0)}
+.splash-title:not(.press){opacity:0}   /* 字體還沒載好、還沒拆成活字前先不顯示 */
+#splash .splash-title .run{display:block}
+#splash .splash-title .run-cj{font-size:min(21vw,104px);line-height:1.15;letter-spacing:.1em;margin-right:-.1em}
+#splash .splash-title .run-lt{font-size:min(6.2vw,30px);letter-spacing:.32em;margin:.55em -.32em 0 0}
+#splash .splash-title .ch{opacity:0;transition:opacity 1s ease calc(var(--i) * .09s)}
+#splash.show-title .splash-title .ch{opacity:var(--ink)}
+.splash-bar{display:none}
+.splash-error{font-size:14px;color:var(--text-2);text-align:center;padding:0 32px}
+.splash-error button{margin-top:12px;padding:10px 20px;border-radius:99px;background:rgba(255,255,255,.12);color:var(--text);border:0;font:inherit;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 0 1px rgba(255,255,255,.08)}
+
+/* ---------- 頁面容器（推入／返回動畫用） ---------- */
+main{overflow-x:clip}
+#app{position:relative;z-index:1;transition:opacity .35s ease}
+/* v4：頁面透明，看得到後面的墨流；播放器打開時下面的頁面淡出，播放器才透得出墨流 */
+html.lock #app{opacity:0}
+.page{background:transparent;min-height:100dvh;padding-bottom:calc(24px + var(--safe-b))}
+.has-mini .page{padding-bottom:calc(var(--mini-h) + 28px + var(--safe-b))}
+.page.moving{box-shadow:-12px 0 30px rgba(0,0,0,.45);background:rgba(5,5,7,.82)}
+
+/* ---------- 首頁 ---------- */
+.home-head{padding:calc(58px + var(--safe-t)) 22px 6px}
+.eyebrow{display:none}
+.home-head h1{margin:0;color:var(--ink-text)}
+.home-head h1 .run{display:block}
+.home-head h1 .run-cj{font-size:54px;line-height:1.15;letter-spacing:.1em}
+.home-head h1 .run-lt{font-size:21px;letter-spacing:.24em;margin-top:8px;opacity:.88}
+.home-intro{font-size:15px;color:var(--text-2);white-space:pre-line}
+.home-intro:empty{display:none}
+.section-label{font-family:var(--font-title);font-size:22px;font-weight:700;letter-spacing:.14em;padding:30px 22px 14px;color:var(--ink-text)}
+.album-list{display:flex;flex-direction:column;gap:14px;padding:0 16px}
+.album-card{display:flex;align-items:center;gap:14px;width:100%;min-height:118px;padding:20px 14px 20px 22px;border-radius:var(--radius);
+  --g-tint:color-mix(in srgb,var(--album) 14%,rgba(14,16,22,.05))}
+.album-card img{display:none}
+.album-card-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.album-card-sub{font-size:13px;letter-spacing:.22em;color:color-mix(in srgb,var(--ink-text) 72%,transparent)}
+.album-card-title{font-size:32px;line-height:1.2;letter-spacing:.1em;color:var(--ink-text)}
+.album-card .meta{margin-top:4px}
+.meta{font-size:13px;color:var(--text-2)}
+.chev{width:20px;height:20px;color:var(--text-2);flex:none;margin-right:4px}
+/* 灰灰淡淡、快要看不到但看得到 */
+.foot{padding:40px 22px 8px;font-size:12px;letter-spacing:.14em;color:rgba(226,222,214,.34);text-align:center}
+
+/* ---------- 歌單頁 ---------- */
+.album-topbar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;gap:8px;
+  padding:calc(6px + var(--safe-t)) 8px 6px;transition:background-color .2s}
+.album-topbar.solid{background:rgba(12,13,18,.38);-webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5);
+  box-shadow:inset 0 -1px 0 rgba(255,255,255,.10)}
+.tb-title{font-family:var(--font-title);font-weight:700;font-size:17px;letter-spacing:.1em;opacity:0;transition:opacity .2s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.album-topbar.solid .tb-title{opacity:1}
+.icon-btn{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;flex:none}
+.icon-btn svg{width:26px;height:26px}
+.album-topbar.solid .icon-btn.round-bg{background:transparent;box-shadow:none}
+/* v4：拿掉大封面，兩行標題放大填滿原本封面的位置 */
+.album-hero{padding:calc(104px + var(--safe-t)) 22px 8px;background:none}
+.album-hero-cover{display:none}
+.album-hero h1{font-size:min(19vw,92px);line-height:1.1;letter-spacing:.06em;color:var(--ink-text);margin:6px 0 30px}
+.album-sub{font-size:17px;letter-spacing:.26em;color:color-mix(in srgb,var(--ink-text) 74%,transparent)}
+.album-desc{font-size:14px;color:color-mix(in srgb,var(--text) 78%,transparent);margin-top:8px;white-space:pre-line}
+.album-desc:empty{display:none}
+.album-actions{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
+.play-big{width:58px;height:58px;border-radius:50%;color:#fff;display:grid;place-items:center;--g-tint:rgba(255,255,255,.10)}
+.play-big svg{width:26px;height:26px}
+.tracks{list-style:none;padding:14px 14px 0;display:flex;flex-direction:column;gap:8px}
+.track{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:8px 10px 8px 8px;border-radius:14px}
+.track{transition:background-color .15s}
+.track.pressed{background:rgba(255,255,255,.13)}
+.album-card{transition:transform .15s ease,opacity .15s ease}
+.album-card.pressed{transform:scale(.98);opacity:.85}
+.track-thumb{position:relative;width:52px;height:52px;border-radius:6px;overflow:hidden;background:var(--surface-2)}
+.track-thumb img{width:100%;height:100%;object-fit:cover}
+.track-text{min-width:0;display:flex;flex-direction:column}
+.track-title{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-artist{font-size:14px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track-dur{font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums;padding-right:6px}
+.track.current .track-title{color:var(--accent)}
+.eq{position:absolute;inset:0;display:none;align-items:flex-end;justify-content:center;gap:3px;padding-bottom:14px;background:rgba(0,0,0,.45)}
+.track.current .eq{display:flex}
+.eq i{width:4px;height:14px;background:var(--accent);border-radius:2px;transform-origin:bottom;animation:eq 1s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:-.4s}.eq i:nth-child(3){animation-delay:-.7s}
+body:not(.is-playing) .eq i{animation-play-state:paused}
+@keyframes eq{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+
+/* ---------- 迷你播放列 ---------- */
+#mini{position:fixed;left:8px;right:8px;bottom:calc(8px + var(--safe-b));z-index:20;height:var(--mini-h);
+  display:flex;align-items:center;gap:4px;padding:0 6px 0 0;border-radius:16px;overflow:hidden;touch-action:none;
+  --g-tint:color-mix(in srgb,var(--album) 26%,rgba(14,16,22,.55));
+  -webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);
+  transition:transform .45s var(--ease-sheet),opacity .3s,background-color .4s}
+#mini.away{transform:translateY(150%);opacity:0;pointer-events:none}
+#mini.under{transform:translateY(-30px);opacity:0;pointer-events:none}
+#mini.dragging{transition:none}
+.mini-open{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:100%;padding-left:8px}
+#mini img{width:48px;height:48px;border-radius:6px;object-fit:cover;flex:none;background:var(--surface-2)}
+.mini-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.mini-title{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-artist{font-size:13px;color:color-mix(in srgb,var(--text) 70%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.mini-text.swap{animation:miniSwap .35s ease}
+@keyframes miniSwap{from{opacity:0;transform:translateX(14px)}}
+.mini-progress{position:absolute;left:8px;right:8px;bottom:0;height:2px;background:rgba(255,255,255,.18);border-radius:2px;transition:height .15s}
+.mini-progress i{display:block;height:100%;width:0;background:var(--text);border-radius:2px}
+#mini.scrubbing .mini-progress{height:5px}
+#mini.scrubbing .mini-artist{color:var(--text)}
+
+/* ---------- 全螢幕播放器（由下往上推） ---------- */
+#player{position:fixed;inset:0;z-index:30;transform:translateY(100%);visibility:hidden;
+  transition:transform .5s var(--ease-sheet),visibility 0s linear .5s}
+#player.open{transform:none;visibility:visible;transition:transform .5s var(--ease-sheet),visibility 0s}
+#player.dragging,#player.instant{transition:none}
+/* v4：透出（調暗的）墨流，只留一點專輯色 */
+.player-bg{position:absolute;inset:0;background:
+  linear-gradient(180deg,color-mix(in srgb,var(--album) 28%,transparent) 0%,rgba(0,0,0,.06) 42%,rgba(0,0,0,.26) 100%);
+  transition:background .5s}
+.player-scroll{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  padding:calc(4px + var(--safe-t)) 22px calc(28px + var(--safe-b))}
+.player-top{display:flex;align-items:center;justify-content:space-between;margin:0 -10px}
+.player-top-text{text-align:center;min-width:0;line-height:1.3}
+.player-top-text small{display:block;font-size:11px;letter-spacing:.14em;color:color-mix(in srgb,var(--text) 70%,transparent)}
+.player-top-text span{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.player-cover-wrap{margin:20px auto 26px;width:100%;max-width:420px;aspect-ratio:1}
+#p-cover{width:100%;height:100%;object-fit:cover;border-radius:10px;box-shadow:0 24px 50px rgba(0,0,0,.5);background:var(--surface-2);transition:scale .35s ease}
+body:not(.is-playing) #p-cover{scale:.92}
+.player-meta h2{font-size:23px;line-height:1.3;font-weight:800}
+.player-meta p{font-size:16px;color:color-mix(in srgb,var(--text) 72%,transparent)}
+
+/* 進度條：整條都可以按、可以拖 */
+.pbar{margin-top:14px;height:32px;display:flex;align-items:center;touch-action:none;cursor:pointer}
+.pbar-track{position:relative;width:100%;height:4px;border-radius:4px;background:rgba(255,255,255,.22);transition:height .15s}
+.pbar-fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--text);border-radius:4px}
+.pbar-knob{position:absolute;top:50%;left:0;width:12px;height:12px;border-radius:50%;background:var(--text);transform:translate(-50%,-50%);transition:width .15s,height .15s}
+.pbar.active .pbar-track{height:6px}
+.pbar.active .pbar-knob{width:18px;height:18px}
+.times{display:flex;justify-content:space-between;font-size:12px;color:color-mix(in srgb,var(--text) 65%,transparent);font-variant-numeric:tabular-nums;margin-top:-4px}
+.controls{display:flex;align-items:center;justify-content:center;gap:34px;margin:14px 0 30px}
+.controls .icon-btn svg{width:34px;height:34px}
+.play-main{width:76px;height:76px;border-radius:50%;color:#fff;display:grid;place-items:center;--g-tint:rgba(255,255,255,.10)}
+.play-main svg{width:32px;height:32px}
+.loading::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid transparent;border-top-color:var(--text);animation:spin .8s linear infinite;opacity:.7}
+@keyframes spin{to{transform:rotate(360deg)}}
+.info-cards{display:flex;flex-direction:column;gap:12px}
+.info-card{position:relative;border-radius:var(--radius);padding:18px 18px 20px;--g-tint:rgba(10,12,18,.30)}
+.info-card h3{font-size:13px;font-weight:700;letter-spacing:.12em;color:color-mix(in srgb,var(--text) 70%,transparent);margin-bottom:10px}
+.info-name{font-size:20px;font-weight:800;margin-bottom:6px}
+/* v4：三張卡內文一樣大（以「創作理念」為準），字距稍微開一點 */
+.info-card p{font-size:16px;line-height:1.8;letter-spacing:.04em;white-space:pre-line}
+.info-card.lead{--g-tint:color-mix(in srgb,var(--album) 20%,rgba(10,12,18,.30))}
+.info-card.lead p{font-size:16px;font-weight:400;line-height:1.8}
+
+#toast{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));z-index:60;transform:translate(-50%,20px);opacity:0;
+  background:#f3f2ef;color:#111;font-size:14px;padding:10px 16px;border-radius:10px;pointer-events:none;
+  transition:opacity .25s,transform .25s;max-width:86vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- 觸覺測試頁（網址加 #haptics） ---------- */
+#hxtest{position:fixed;inset:0;z-index:90;background:var(--bg);overflow-y:auto;padding:calc(20px + var(--safe-t)) 20px calc(30px + var(--safe-b))}
+#hxtest h2{font-size:22px;margin-bottom:6px}
+#hxtest .env{font-size:12px;color:var(--text-2);background:var(--surface);border-radius:10px;padding:10px 12px;margin:12px 0 18px;word-break:break-all;line-height:1.7}
+.hx-row{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.hx-row p{flex:1;font-size:14px;line-height:1.5}
+.hx-row p b{display:block;font-size:15px}
+.hx-btn{flex:none;min-width:96px;height:44px;border-radius:22px;background:var(--surface-2);display:grid;place-items:center;font-size:14px;font-weight:600}
+.hx-switch{flex:none;width:64px;display:grid;place-items:center}
+.hx-log{font-size:12px;color:var(--text-2);margin-top:14px;white-space:pre-line}
+
+/* =========================================================
+   v4 視覺層
+   ========================================================= */
+/* 墨流背景（WebGL）與墨粒子：都不接收手指，不影響任何操作 */
+#ink{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100lvh;z-index:0;display:block;pointer-events:none}
+#dust{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2;pointer-events:none}
+/* 手機不支援 WebGL2 時：改成靜態主視覺 */
+html.no-gl #ink{display:none}
+html.no-gl body::before{content:"";position:fixed;inset:0;z-index:0;background:url(media/ink-base.jpg) center/cover;opacity:.9}
+
+/* ---------- 液態玻璃 ----------
+   折射（玻璃邊緣把後面的墨流折彎）由墨流 shader 依照這些元素的位置計算；
+   這裡負責玻璃本身：淡淡的染色、邊緣的高光線、內側的光暈與落影 */
+.album-card,.track,.info-card,#mini,.play-big,.play-main,.icon-btn.round-bg{
+  background:
+    linear-gradient(165deg,rgba(255,255,255,.11) 0%,rgba(255,255,255,.035) 36%,rgba(255,255,255,.012) 64%,rgba(255,255,255,.05) 100%),
+    var(--g-tint,rgba(14,16,22,.12));
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.32),
+    inset 0 -1px 0 rgba(255,255,255,.07),
+    inset 0 0 0 1px rgba(255,255,255,.05),
+    inset 0 0 24px rgba(255,255,255,.04),
+    0 14px 32px -12px rgba(0,0,0,.6)}
+/* 邊緣高光：像光打在彎曲玻璃邊上，左上與右下最亮 */
+.album-card::before,.track::before,.info-card::before,#mini::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:0;
+  background:linear-gradient(140deg,rgba(255,255,255,.7),rgba(255,255,255,.14) 20%,rgba(255,255,255,0) 42%,rgba(255,255,255,0) 62%,rgba(255,255,255,.16) 82%,rgba(255,255,255,.5));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.album-card>:not(.hx),.track>:not(.hx),.info-card>*,#mini>.mini-open,#mini>.icon-btn{position:relative;z-index:1}
+/* 歌曲列：淡淡的一層，讓每一首跟背景分開 */
+.track{background:linear-gradient(165deg,rgba(255,255,255,.06),rgba(255,255,255,.014) 55%,rgba(255,255,255,.03));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 0 1px rgba(255,255,255,.035),0 10px 22px -14px rgba(0,0,0,.6)}
+.track::before{opacity:.4}
+.track.pressed{background:rgba(255,255,255,.13)}
+/* 圓形按鈕：高光用內陰影畫 */
+.play-big,.play-main,.icon-btn.round-bg{
+  box-shadow:inset 0 1.5px 1px rgba(255,255,255,.45),inset 0 -1px 1px rgba(255,255,255,.10),inset 0 0 0 1px rgba(255,255,255,.12),
+    inset 0 -8px 16px rgba(255,255,255,.05),0 12px 28px -8px rgba(0,0,0,.55)}
+/* 不支援 WebGL2 時沒有 shader 折射，改用瀏覽器的模糊 */
+html.no-gl :is(.album-card,.track,.info-card,.play-big,.play-main,.icon-btn.round-bg){
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5)}
+
+/* ---------- 活字印刷標題 ----------
+   每個字稍微歪斜、高低不齊、吃墨不均（遮罩），並隨水流輕輕浮動；粒子由 JS 畫在 #dust */
+.press{font-family:var(--font-title);font-weight:700;text-shadow:0 1px 1px rgba(0,0,0,.35)}
+.press .run{display:inline-block;
+  -webkit-mask-image:url(media/press-mask.png);mask-image:url(media/press-mask.png);
+  -webkit-mask-size:7em;mask-size:7em;-webkit-mask-position:var(--mx) var(--my);mask-position:var(--mx) var(--my)}
+.press .ch{display:inline-block;opacity:var(--ink);transform:translate(var(--dx),var(--dy)) rotate(var(--rot));
+  animation:typeFloat var(--dur) ease-in-out var(--del) infinite alternate}
+.press .sp{display:inline-block;width:.32em}
+@keyframes typeFloat{to{transform:translate(calc(var(--dx) + var(--fx)),calc(var(--dy) + var(--fy))) rotate(calc(var(--rot) + var(--fr)))}}
+
+@media (min-width:700px){
+  .page>*,.album-topbar{max-width:560px;margin-left:auto;margin-right:auto}
+  #mini{max-width:544px;margin:0 auto}
+  .player-scroll{padding-left:max(22px,calc(50% - 260px));padding-right:max(22px,calc(50% - 260px))}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- v4：墨流背景與墨粒子（只是畫面，不接收手指） -->
+<canvas id="ink" aria-hidden="true"></canvas>
+<canvas id="dust" aria-hidden="true"></canvas>
+
+<!-- 載入畫面（v4：只有墨流和標題；進度條保留在程式裡但不顯示） -->
+<div id="splash" role="status" aria-live="polite">
+  <div class="splash-title" id="splash-title"></div>
+  <div class="splash-bar"><i id="splash-bar"></i></div>
+</div>
+
+<main id="app">
+  <section id="view-home" class="page" hidden></section>
+  <section id="view-album" class="page" hidden></section>
+</main>
+
+<!-- 迷你播放列：點一下打開播放器／左右拖動調進度／往上滑打開播放器 -->
+<div id="mini" class="away" hidden>
+  <div class="mini-open" data-act="open-player" data-nohx="1" role="button" tabindex="0" aria-label="打開播放器">
+    <img id="m-cover" alt="">
+    <span class="mini-text" id="m-text"><span class="mini-title" id="m-title"></span><span class="mini-artist" id="m-artist"></span></span>
+  </div>
+  <div class="icon-btn" data-act="toggle" id="m-play" role="button" tabindex="0" aria-label="播放/暫停"></div>
+  <div class="mini-progress"><i id="m-bar"></i></div>
+</div>
+
+<div id="player" aria-hidden="true">
+  <div class="player-bg"></div>
+  <div class="player-scroll" id="player-scroll">
+    <div class="player-top">
+      <div class="icon-btn tap" data-act="close-player" role="button" tabindex="0" aria-label="收合播放器">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </div>
+      <div class="player-top-text"><small>正在播放</small><span id="p-album"></span></div>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </div>
+    <div class="player-cover-wrap"><img id="p-cover" alt=""></div>
+    <div class="player-meta"><h2 id="p-title"></h2><p id="p-artist"></p></div>
+    <div class="pbar" id="p-bar" role="slider" aria-label="播放進度" aria-valuemin="0" aria-valuemax="100" tabindex="0">
+      <div class="pbar-track"><i class="pbar-fill" id="p-fill"></i><b class="pbar-knob" id="p-knob"></b></div>
+    </div>
+    <div class="times"><span id="p-cur">0:00</span><span id="p-dur">0:00</span></div>
+    <div class="controls">
+      <div class="icon-btn tap" data-act="prev" role="button" tabindex="0" aria-label="上一首"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.5v13L9.5 12z"/></svg></div>
+      <div class="play-main tap" data-act="toggle" id="p-play" role="button" tabindex="0" aria-label="播放/暫停"></div>
+      <div class="icon-btn tap" data-act="next" role="button" tabindex="0" aria-label="下一首"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.5v13L14.5 12z"/></svg></div>
+    </div>
+    <section class="info-cards">
+      <article class="info-card" id="c-bio"><h3 data-label="bio"></h3><div class="info-name" id="p-artist2"></div><p id="p-bio"></p></article>
+      <article class="info-card" id="c-concept"><h3 data-label="concept"></h3><p id="p-concept"></p></article>
+      <article class="info-card lead" id="c-message"><h3 data-label="message"></h3><p id="p-message"></p></article>
+    </section>
+  </div>
+</div>
+
+<!-- 觸覺測試頁：網址最後加 #haptics 打開 -->
+<div id="hxtest" hidden>
+  <h2>觸覺回饋測試</h2>
+  <p class="meta">每一列各按一下，記下哪幾個手機有震。</p>
+  <div class="env" id="hx-env"></div>
+  <div class="hx-row"><p><b>1. 真正的系統開關</b>直接用手指撥。這個不震 → 這台手機／這個瀏覽器本身沒有網頁觸覺</p><span class="hx-switch"><input type="checkbox" switch id="hx-real"></span></div>
+  <div class="hx-row"><p><b>2. 透明開關疊在按鈕上</b>v2 正式採用的做法</p><div class="hx-btn" data-act="hx-test" data-m="overlay" role="button" tabindex="0">按我</div></div>
+  <div class="hx-row"><p><b>3. 程式點擊開關</b>v1 用的做法（iOS 26.4 以前有效）</p><div class="hx-btn" data-act="hx-test" data-m="label" role="button" tabindex="0" data-nohx="1">按我</div></div>
+  <div class="hx-row"><p><b>4. navigator.vibrate</b>Android 用的正式做法</p><div class="hx-btn" data-act="hx-test" data-m="vibrate" role="button" tabindex="0" data-nohx="1">按我</div></div>
+  <div class="hx-log" id="hx-log"></div>
+  <div style="margin-top:22px"><div class="hx-btn" data-act="hx-close" role="button" tabindex="0" style="width:100%">回到聆聽頁</div></div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<audio id="audio" preload="none" playsinline></audio>
+
+<script>
+/* =========================================================
+   v4 視覺層：墨流背景＋液態玻璃折射、活字標題與墨粒子、開場動畫
+   只負責「畫面」。播放、點歌、手勢等操作邏輯都在下面原本的程式裡，這裡完全不碰。
+   ========================================================= */
+window.Visual = (() => {
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- 各層的可見度（0～1，平滑變化） ---------- */
+const VIS = { app: 1, player: 0, dim: 1 };
+const DBG = { glass: 1, speed: 1 };    // 調整用：Visual.DBG.glass = 0 關掉折射、2 加倍；speed = 0 讓墨流暫停，方便比較
+function updateVis(dt) {
+  const k = 1 - Math.exp(-dt * 8);
+  const lock = document.documentElement.classList.contains('lock');
+  VIS.app += ((lock ? 0 : 1) - VIS.app) * k;                                   // 播放器打開時主頁面淡出
+  VIS.player += (($('#player').classList.contains('open') ? 1 : 0) - VIS.player) * k;
+  const target = lock ? .5 : ($('#view-album').hidden ? 1 : .62);              // 墨流亮度：首頁 > 歌單頁 > 播放器
+  VIS.dim += (target - VIS.dim) * (1 - Math.exp(-dt * 4));
+}
+
+/* ---------- 標題字體：思源宋體粗體，只下載標題用到的字 ---------- */
+const FOOT = '建議配戴耳機聆聽 · 請留意展場音量';
+const titleText = cat => [cat.exhibition?.title, '歌單', FOOT, ...cat.albums.flatMap(a => [a.title, a.subtitle])].join('');
+const Fonts = {
+  ready: false,
+  async load(text) {
+    const chars = [...new Set((text || '').replace(/\s+/g, ''))].join('');
+    if (chars) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@700&display=block&text=' + encodeURIComponent(chars);
+      const loaded = new Promise(r => { link.onload = link.onerror = r; });
+      document.head.appendChild(link);
+      try {
+        await Promise.race([
+          loaded.then(() => document.fonts.load('700 40px "Noto Serif TC"', chars)),
+          new Promise(r => setTimeout(r, 2500)),          // 網路慢就先用系統宋體，不卡開場
+        ]);
+      } catch (_) {}
+    }
+    this.ready = true;
+    Dust.resample();
+  },
+};
+document.fonts?.addEventListener?.('loadingdone', () => Dust.resample());
+
+/* ---------- 活字：把標題拆成一個一個字，每個字稍微歪、高低不齊、吃墨不均 ---------- */
+const CJK = /[\u2E80-\u303F\u3400-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/;
+const hashStr = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h; };
+const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const pm = (r, a) => ((r() * 2 - 1) * a).toFixed(3);
+function press(el) {
+  if (!el || el.dataset.pressed) return null;
+  const text = el.textContent.replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  el.dataset.pressed = '1';
+  el.setAttribute('aria-label', text);
+  // 中文一段、英文一段（排版時可以分行、分大小）
+  const runs = [];
+  for (const c of text) {
+    const kind = c === ' ' ? (runs.length ? runs[runs.length - 1].kind : 'lt') : (CJK.test(c) ? 'cj' : 'lt');
+    if (!runs.length || runs[runs.length - 1].kind !== kind) runs.push({ kind, s: '' });
+    runs[runs.length - 1].s += c;
+  }
+  const r = rng(hashStr(text));     // 同一段字每次排出來都一樣
+  let i = 0;
+  el.innerHTML = runs.map(run => {
+    const s = run.s.trim(); if (!s) return '';
+    const chars = [...s].map(c => c === ' ' ? '<span class="sp"> </span>' :
+      `<span class="ch" style="--dx:${pm(r, .025)}em;--dy:${pm(r, .04)}em;--rot:${pm(r, 1.5)}deg;--fx:${pm(r, .7)}px;--fy:${pm(r, 1)}px;--fr:${pm(r, .8)}deg;` +
+      `--dur:${(5 + r() * 4).toFixed(2)}s;--del:${(-r() * 9).toFixed(2)}s;--ink:${(.82 + r() * .18).toFixed(2)};--i:${i++}">${esc(c)}</span>`).join('');
+    return `<span class="run run-${run.kind}" style="--mx:${(r() * 200) | 0}px;--my:${(r() * 200) | 0}px">${chars}</span>`;
+  }).filter(Boolean).join(' ');
+  el.classList.add('press');
+  return el;
+}
+// [選擇器, 粒子量]
+const PRESS = [['.home-head h1', 1], ['.section-label', .5], ['.album-card-title', .7], ['.album-card-sub', .35], ['.foot', .15],
+               ['.album-hero h1', 1], ['.album-hero .album-sub', .4]];
+function pressAll(root) {
+  for (const [sel, rate] of PRESS) root.querySelectorAll(sel).forEach(el => { if (press(el)) Dust.add(el, rate); });
+}
+
+/* ---------- 墨粒子：從字的邊緣慢慢飄散；開場時從四周聚成字 ---------- */
+const Dust = (() => {
+  const cv = $('#dust'), ctx = cv.getContext('2d');
+  const items = new Set();
+  let parts = [], W = 0, H = 0, dpr = 1, T = 0;
+  const MAX = 900;
+  const COLORS = ['242,238,230', '242,238,230', '242,238,230', '120,150,255', '205,200,90', '120,190,120'];
+  function size() { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  size();
+  let rt; addEventListener('resize', () => { size(); clearTimeout(rt); rt = setTimeout(resample, 200); });
+  function add(el, rate = .5) { const it = { el, rate, edge: null, fill: null, acc: 0, x: 0, y: 0, vis: 0 }; items.add(it); return it; }
+  function resample() { for (const it of items) it.edge = null; }
+  // 把字畫到看不見的畫布上，找出字的筆畫（fill）和邊緣（edge）
+  function sample(it) {
+    const el = it.el, r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const w = Math.ceil(r.width) + 4, h = Math.ceil(r.height) + 4;
+    const oc = sample.c || (sample.c = document.createElement('canvas'));
+    oc.width = w; oc.height = h;
+    const o = oc.getContext('2d', { willReadFrequently: true });
+    o.clearRect(0, 0, w, h); o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
+    for (const ch of el.querySelectorAll('.ch')) {
+      const c = ch.getBoundingClientRect(), cs = getComputedStyle(ch);
+      o.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      o.fillText(ch.textContent, c.left - r.left + c.width / 2 + 2, c.top - r.top + c.height / 2 + 2);
+    }
+    const d = o.getImageData(0, 0, w, h).data;
+    const A = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : d[(y * w + x) * 4 + 3];
+    const edge = [], fill = [];
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+      if (A(x, y) < 140) continue;
+      fill.push(x - 2, y - 2);
+      if (A(x - 3, y) < 60 || A(x + 3, y) < 60 || A(x, y - 3) < 60 || A(x, y + 3) < 60) edge.push(x - 2, y - 2);
+    }
+    it.edge = edge; it.fill = fill;
+    return true;
+  }
+  function visOf(el) {
+    if (!el.isConnected || !el.getClientRects().length) return 0;
+    if (el.closest('#splash')) return $('#splash').classList.contains('done') ? 0 : 1;
+    if (el.closest('#app')) return VIS.app;
+    return 1;
+  }
+  function spawn(it, n) {
+    const e = it.edge; if (!e || !e.length) return;
+    for (let k = 0; k < n && parts.length < MAX; k++) {
+      const j = (Math.random() * e.length / 2 | 0) * 2;
+      parts.push({ it, x: e[j] + Math.random() * 2 - 1, y: e[j + 1] + Math.random() * 2 - 1,
+        vx: (Math.random() - .5) * 8, vy: (Math.random() - .5) * 8 - 2, age: 0, life: 1.4 + Math.random() * 1.8,
+        s: .5 + Math.random() * 1.1, c: COLORS[Math.random() * COLORS.length | 0], a: .35 + Math.random() * .35 });
+    }
+  }
+  // 開場：粒子從畫面四周旋轉著聚到字的筆畫上，聚好之後淡掉、換成真正的字
+  function assemble(el, count = 1100) {
+    const it = [...items].find(i => i.el === el) || add(el, 1);
+    if (!sample(it)) return;
+    const f = it.fill, n = Math.min(count, f.length / 2), now = performance.now();
+    for (let k = 0; k < n; k++) {
+      const j = (Math.random() * f.length / 2 | 0) * 2;
+      const ang = Math.random() * Math.PI * 2, rad = 140 + Math.random() * Math.max(W, H) * .6;
+      parts.push({ it, asm: true, tx: f[j], ty: f[j + 1], sx: f[j] + Math.cos(ang) * rad, sy: f[j + 1] + Math.sin(ang) * rad,
+        t0: now + Math.random() * 450, dur: 1300 + Math.random() * 650, hold: 380 + Math.random() * 300,
+        sw: (Math.random() - .5) * 2.4, s: .7 + Math.random() * 1.1, c: COLORS[Math.random() * COLORS.length | 0], a: .55 + Math.random() * .4 });
+    }
+  }
+  function frame(now, dt) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    if (reduce) return;
+    T += dt;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const it of items) {
+      if (!it.el.isConnected) { items.delete(it); continue; }
+      it.vis = visOf(it.el);
+      if (it.vis < .02) continue;
+      const r = it.el.getBoundingClientRect();
+      it.x = r.left; it.y = r.top;
+      if (r.bottom < -30 || r.top > H + 30) { it.vis = 0; continue; }
+      if (!it.edge && !(Fonts.ready && sample(it))) continue;
+      it.acc += it.rate * Math.min(60, it.edge.length / 14) * dt;
+      const n = it.acc | 0; it.acc -= n; spawn(it, n);
+    }
+    let w = 0;
+    for (const p of parts) {
+      const it = p.it;
+      if (!it.el.isConnected) continue;
+      let x, y, a;
+      if (p.asm) {
+        const t = (now - p.t0) / p.dur;
+        if (t < 0) { x = p.sx; y = p.sy; a = 0; }
+        else if (t < 1) {
+          const e = 1 - Math.pow(1 - t, 3), sw = (1 - e) * p.sw, cs = Math.cos(sw), sn = Math.sin(sw);
+          const dx = (p.sx - p.tx) * (1 - e), dy = (p.sy - p.ty) * (1 - e);
+          x = p.tx + dx * cs - dy * sn; y = p.ty + dx * sn + dy * cs; a = p.a * Math.min(1, t * 3);
+        } else {
+          const h = (now - p.t0 - p.dur) / p.hold;
+          if (h >= 1) continue;
+          x = p.tx; y = p.ty; a = p.a * (1 - h);
+        }
+      } else {
+        p.age += dt; if (p.age >= p.life) continue;
+        // 跟著一個緩慢旋轉的水流場飄，稍微往上
+        const wx = it.x + p.x, wy = it.y + p.y;
+        const ang = Math.sin(wx * .012 + T * .35) * 1.8 + Math.cos(wy * .011 - T * .28) * 1.8;
+        p.vx += Math.cos(ang) * 16 * dt; p.vy += (Math.sin(ang) * 16 - 5) * dt;
+        p.vx *= 1 - 1.2 * dt; p.vy *= 1 - 1.2 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        x = p.x; y = p.y; a = p.a * Math.sin(Math.PI * p.age / p.life);
+      }
+      parts[w++] = p;
+      a *= it.vis; if (a < .01) continue;
+      ctx.fillStyle = `rgba(${p.c},${a.toFixed(3)})`;
+      ctx.fillRect(it.x + x - p.s / 2, it.y + y - p.s / 2, p.s, p.s);
+    }
+    parts.length = w;
+  }
+  return { add, resample, assemble, frame };
+})();
+
+/* ---------- 墨流背景（WebGL2）＋ 液態玻璃折射 ----------
+   墨流：來自 ink-flow-v2.html，參數照預設；拿掉設定面板與手指互動。
+   玻璃：每一格畫面都把玻璃元素的位置傳進 shader，玻璃底下的墨流
+   ‧ 邊緣：往外取樣，把外面的墨「折彎」進來，越靠邊折得越多，帶一點色散
+   ‧ 中央：微微放大＋霧化（取模糊一點的底圖）＋稍微提亮
+   邊緣的高光線與陰影由 CSS 畫在元素上，跟著捲動走。 */
+const Ink = (() => {
+  const none = { frame() {} };
+  const cv = $('#ink');
+  const fail = () => { document.documentElement.classList.add('no-gl'); };
+  let gl = null;
+  try { gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }); } catch (_) {}
+  if (!gl) { fail(); return none; }
+  let dead = false;
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; fail(); });
+  try {
+  const hasF = !!gl.getExtension('EXT_color_buffer_float');
+  const IF = hasF ? gl.RGBA16F : gl.RGBA8, TY = hasF ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+  const ENC = hasF ? 0 : 1; // 沒有浮點貼圖時，速度場用編碼存
+  const P = { speed: 1, curl: 1, diff: .15, rest: .45, chroma: 1, glitch: 2.7, grain: 1, auto: true };   // ink-flow-v2 的預設值
+  const MAXR = 20;   // 同時最多幾塊玻璃
+
+  const VS = `#version 300 es
+in vec2 p; out vec2 uv;
+void main(){ uv = p*.5+.5; gl_Position = vec4(p,0.,1.); }`;
+  const COMMON = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform float uEnc;
+const float VMAX = 1.5;
+vec2 decV(vec4 t){ return uEnc>.5 ? (t.xy-.5)*2.*VMAX : t.xy; }
+vec4 encV(vec2 v){ return uEnc>.5 ? vec4(clamp(v/VMAX*.5+.5,0.,1.),0.,1.) : vec4(v,0.,1.); }
+vec3 mod289(vec3 x){return x-floor(x*(1./289.))*289.;}
+vec2 mod289(vec2 x){return x-floor(x*(1./289.))*289.;}
+vec3 perm(vec3 x){return mod289(((x*34.)+1.)*x);}
+float snoise(vec2 v){
+  const vec4 C=vec4(.211324865405187,.366025403784439,-.577350269189626,.024390243902439);
+  vec2 i=floor(v+dot(v,C.yy)); vec2 x0=v-i+dot(i,C.xx);
+  vec2 i1=(x0.x>x0.y)?vec2(1.,0.):vec2(0.,1.);
+  vec4 x12=x0.xyxy+C.xxzz; x12.xy-=i1; i=mod289(i);
+  vec3 p=perm(perm(i.y+vec3(0.,i1.y,1.))+i.x+vec3(0.,i1.x,1.));
+  vec3 m=max(.5-vec3(dot(x0,x0),dot(x12.xy,x12.xy),dot(x12.zw,x12.zw)),0.); m=m*m; m=m*m;
+  vec3 x=2.*fract(p*C.www)-1.; vec3 h=abs(x)-.5; vec3 ox=floor(x+.5); vec3 a0=x-ox;
+  m*=1.79284291400159-.85373472095314*(a0*a0+h*h);
+  vec3 g; g.x=a0.x*x0.x+h.x*x0.y; g.yz=a0.yz*x12.xz+h.yz*x12.yw;
+  return 130.*dot(m,g);
+}
+float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+`;
+  // 速度場：自我平流 + 漸變渦流 + 墨滴向外擴張
+  const FS_VEL = COMMON + `
+uniform sampler2D uVel; uniform float uDt,uTime,uAspect,uCurl;
+uniform vec3 uMouse; uniform vec2 uMouseVel; uniform vec3 uDrop;
+float psi(vec2 p,float t){
+  return snoise(p+vec2(t*.05,0.)) + .5*snoise(p*2.3-vec2(0.,t*.08)+5.2) + .25*snoise(p*5.7+vec2(t*.11,-t*.06)+1.7);
+}
+void main(){
+  vec2 v = decV(texture(uVel,uv));
+  vec2 va = decV(texture(uVel, uv - v*uDt));
+  vec2 p = uv*vec2(uAspect,1.)*2.2; float e=.01;
+  float dx=(psi(p+vec2(e,0.),uTime)-psi(p-vec2(e,0.),uTime))/(2.*e);
+  float dy=(psi(p+vec2(0.,e),uTime)-psi(p-vec2(0.,e),uTime))/(2.*e);
+  vec2 c = vec2(dy,-dx)*.007*uCurl;
+  va = mix(va, c, .025);
+  va *= .993;
+  vec2 d = uv-uMouse.xy; d.x*=uAspect;
+  va += uMouseVel * exp(-dot(d,d)/.0025) * uMouse.z;
+  if(uDrop.z>0.){
+    vec2 q = uv-uDrop.xy; q.x*=uAspect; float r=length(q);
+    va += (q/(r+1e-4)) * exp(-r*r/.004) * uDrop.z * vec2(1./uAspect,1.);
+  }
+  o = encV(va);
+}`;
+  // 座標場：記錄每個像素「現在顯示原圖的哪個位置」，沿速度平流，慢慢回到原位
+  const FS_MAP = COMMON + `
+uniform sampler2D uMap,uVel; uniform float uDt,uRest,uAspect,uTime;
+void main(){
+  vec2 v = decV(texture(uVel,uv));
+  vec2 m = texture(uMap, uv - v*uDt).xy;
+  vec2 q = uv*vec2(uAspect,1.)*2.6;
+  vec2 w = vec2(snoise(q+vec2(uTime*.06,0.)), snoise(q+vec2(9.1,-uTime*.05)));
+  m = mix(m, uv + w*.02, uRest);
+  o = vec4(m,0.,1.);
+}`;
+  // 墨層：滴下去的墨（預乘 alpha），平流 + 暈染 + 慢慢淡進畫面
+  const FS_INK = COMMON + `
+uniform sampler2D uInk,uVel; uniform vec2 uTx; uniform float uDt,uDiff,uFade,uAspect,uTime;
+uniform vec3 uMouse,uMouseInk,uDrop,uDropInk;
+void main(){
+  vec2 v = decV(texture(uVel,uv));
+  vec2 b = uv - v*uDt;
+  vec4 c = texture(uInk,b);
+  vec4 n = (texture(uInk,b+vec2(uTx.x,0.))+texture(uInk,b-vec2(uTx.x,0.))
+          + texture(uInk,b+vec2(0.,uTx.y))+texture(uInk,b-vec2(0.,uTx.y)))*.25;
+  c = mix(c, n, uDiff);
+  c *= 1.-uFade;
+  if(uMouse.z>0.){
+    vec2 d=uv-uMouse.xy; d.x*=uAspect;
+    c = mix(c, vec4(uMouseInk,1.), clamp(exp(-dot(d,d)/.0012)*uMouse.z,0.,1.)*.03);
+  }
+  if(uDrop.z>0.){
+    vec2 q=uv-uDrop.xy; q.x*=uAspect; float r2=dot(q,q);
+    float edge = snoise(q*38.+uTime)*.5+snoise(q*95.-uTime)*.25;
+    float g = smoothstep(.25,.75, exp(-r2/.0005)+edge*.4);
+    c = mix(c, vec4(uDropInk*(.7+.6*clamp(edge+.5,0.,1.)),1.), g*.65);
+  }
+  o = c;
+}`;
+  // 顯示：座標場取原圖 + 墨層，色差、故障方塊、暗線、顆粒、暗角；v4 加上液態玻璃與整體亮度
+  const FS_DISP = COMMON + `
+uniform sampler2D uMap,uInk,uVel,uBase; uniform vec2 uRes,uCover; uniform float uTime,uChroma,uGlitch,uGrain,uUseMap,uAspect,uDim,uPx;
+uniform int uN; uniform vec4 uR[${MAXR}]; uniform vec4 uQ[${MAXR}];
+vec3 base(vec2 u,float l){ return textureLod(uBase,(u-.5)*uCover+.5,l).rgb; }
+vec2 src(vec2 u){
+  if(uUseMap>.5) return texture(uMap,u).xy;
+  vec2 q = u*vec2(uAspect,1.)*2.6;
+  return u + vec2(snoise(q+vec2(uTime*.06,0.)), snoise(q+vec2(9.1,-uTime*.05)))*.03;
+}
+vec3 look(vec2 u, vec2 off, float l){
+  vec2 s = src(u);
+  vec3 c = vec3(base(s+off,l).r, base(s,l).g, base(s-off,l).b);
+  vec4 ir = texture(uInk,u+off), ig = texture(uInk,u), ib = texture(uInk,u-off);
+  return c*(1.-vec3(ir.a,ig.a,ib.a)) + vec3(ir.r,ig.g,ib.b);
+}
+float sdRB(vec2 p, vec2 b, float r){ vec2 q = abs(p)-b+r; return length(max(q,0.)) + min(max(q.x,q.y),0.) - r; }
+void main(){
+  vec2 u = uv;
+  float tq = floor(uTime*6.);
+  float band = floor(u.y*36.);
+  if(hash(vec2(band,tq)) < .035*uGlitch) u.x += (hash(vec2(band+7.,tq))-.5)*.06;
+  // 液態玻璃：這個像素在哪一塊玻璃裡？
+  vec2 fc = uv*uRes;
+  float gA = 0., gF = 0., gK = 0., gT = 0., gL = 0.; vec2 gD = vec2(0.), gN = vec2(0.);
+  for(int i=0;i<${MAXR};i++){
+    if(i>=uN) break;
+    vec4 R = uR[i], Q = uQ[i];
+    vec2 p = fc - R.xy;
+    float d = sdRB(p, R.zw, Q.x);
+    if(d < 0.){
+      float bw = min(min(R.z,R.w)*.8, 30.*uPx);       // 折射帶：從邊緣往內約 30px（像玻璃磨圓的邊）
+      float t = clamp(1. + d/bw, 0., 1.);             // 邊緣 = 1，內部 = 0
+      vec2 e = vec2(1.,0.);
+      vec2 n = vec2(sdRB(p+e.xy,R.zw,Q.x)-sdRB(p-e.xy,R.zw,Q.x), sdRB(p+e.yx,R.zw,Q.x)-sdRB(p-e.yx,R.zw,Q.x));
+      n /= max(length(n), 1e-4);                       // 往外的方向
+      float k = t*t;                                   // 越靠近邊緣，光線折得越多
+      gD = (n*k*bw*1.25 - p*.035) * Q.y;               // 邊緣往外取樣（外面的墨被彎進來）＋中央微微放大
+      gN = n; gK = k; gT = t; gL = Q.y; gF = Q.z; gA = Q.w;
+      break;
+    }
+  }
+  vec2 v = decV(texture(uVel,u));
+  float sp = length(v);
+  vec2 dir = sp>1e-5 ? v/sp : vec2(1.,0.);
+  float ca = uChroma*(.0015 + sp*.03);
+  vec2 off = dir*ca + vec2(ca*.4,0.);
+  vec3 col;
+  if(gA > 0.){
+    float lod = 3.2*gF*(1. - .45*gK);                                // 霧化：中央較霧、邊緣較清楚
+    vec3 cg = look(u + gD/uRes, off + gN*gK*gL*7.*uPx/uRes, lod);    // 邊緣帶色散（紅藍分開）
+    cg = cg*1.12 + .018;                                             // 玻璃稍微提亮
+    cg *= 1. - .16*min(gL,1.)*smoothstep(.35,.75,gT)*(1.-smoothstep(.8,.97,gT));   // 邊緣內側一圈暗（玻璃厚度）
+    cg += pow(gT, 7.) * .10 * min(gL,1.);                            // 最外緣一圈亮光
+    col = gA < .999 ? mix(look(u, off, 0.), cg, gA) : cg;
+  } else {
+    col = look(u, off, 0.);
+    vec2 g = vec2(uRes.x/uRes.y,1.)*48.;
+    vec2 cell = floor(u*g);
+    if(hash(cell+tq*.37) < .012*uGlitch){
+      vec3 blk = look((cell+.5)/g, vec2(0.), 0.);
+      col = mix(col, blk*vec3(.9,.85,1.25)+.04, .85);
+    }
+  }
+  // 暗線：少量、只出現一小段、帶顆粒的半透明暗掉
+  float ly = floor(u.y*uRes.y*.25);
+  if(hash(vec2(ly,tq)) < .0011*uGlitch){
+    float x0 = hash(vec2(ly,tq+3.)), len = .06+.28*hash(vec2(ly,tq+5.));
+    float m = 1.-smoothstep(len*.35, len*.5, abs(u.x-x0));
+    float nn = hash(vec2(floor(u.x*uRes.x*.5), ly+tq*1.3));
+    col *= 1.-m*(.18+.32*nn);
+  }
+  col += (hash(uv*uRes+fract(uTime)*91.)-.5)*.05*uGrain;
+  vec2 q = uv-.5; col *= 1.-dot(q,q)*.55;
+  o = vec4(col*uDim,1.);
+}`;
+  const FS_COPY = COMMON + `
+uniform sampler2D uSrc; void main(){ o = texture(uSrc,uv); }`;
+  const FS_INIT = COMMON + `
+void main(){ o = vec4(uv,0.,1.); }`;
+
+  function sh(t, s) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; }
+  function prog(fs) {
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const L = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); L[a.name] = gl.getUniformLocation(p, a.name); }
+    return { p, L };
+  }
+  const PV = prog(FS_VEL), PM = prog(FS_MAP), PK = prog(FS_INK), PS = prog(FS_DISP), PC = prog(FS_COPY), PI = prog(FS_INIT);
+
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  function tex(w, h) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, IF, w, h, 0, gl.RGBA, TY, null);
+    return t;
+  }
+  function fbo(w, h) { const t = tex(w, h); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f, w, h }; }
+  function dbl(w, h) { return { r: fbo(w, h), w: fbo(w, h), swap() { [this.r, this.w] = [this.w, this.r]; } }; }
+  function del(d) { for (const k of ['r', 'w']) { gl.deleteTexture(d[k].t); gl.deleteFramebuffer(d[k].f); } }
+  function bindT(unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
+  function draw(target) {
+    if (target) { gl.bindFramebuffer(gl.FRAMEBUFFER, target.f); gl.viewport(0, 0, target.w, target.h); }
+    else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // 底圖：主視覺（多做幾層縮小版，玻璃霧化時取模糊一點的那層）
+  let baseTex = null, imgAspect = 1, ready = false;
+  function loadBase(src) {
+    const im = new Image();
+    im.onload = () => {
+      baseTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, baseTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      imgAspect = im.width / im.height;
+      initAll(); ready = true;
+    };
+    im.onerror = fail;
+    im.src = src;
+  }
+  const cover = () => { const A = cv.width / cv.height; return A > imgAspect ? [1, imgAspect / A] : [A / imgAspect, 1]; };
+
+  // 尺寸（用畫布實際大小；高度用 100lvh，手機網址列收放時不用重建）
+  let map = null, ink = null, vel = null;
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const W = Math.max(1, Math.round(cv.clientWidth * dpr)), H = Math.max(1, Math.round(cv.clientHeight * dpr));
+    if (W === cv.width && H === cv.height && ink) return;
+    cv.width = W; cv.height = H;
+    const s = Math.min(1, 1280 / Math.max(W, H));
+    const dw = Math.round(W * s), dh = Math.round(H * s);
+    const vs = 220 / Math.max(W, H); const vw = Math.max(16, Math.round(W * vs)), vh = Math.max(16, Math.round(H * vs));
+    const nm = dbl(dw, dh), nk = dbl(dw, dh), nv = dbl(vw, vh);
+    gl.useProgram(PC.p); gl.uniform1i(PC.L.uSrc, 0); gl.uniform1f(PC.L.uEnc, 0);
+    if (ink) { bindT(0, map.r.t); draw(nm.r); bindT(0, ink.r.t); draw(nk.r); bindT(0, vel.r.t); draw(nv.r); del(map); del(ink); del(vel); map = nm; ink = nk; vel = nv; }
+    else { map = nm; ink = nk; vel = nv; initAll(); }
+  }
+  function clearVel() { for (const f of [vel.r, vel.w]) { gl.bindFramebuffer(gl.FRAMEBUFFER, f.f); gl.clearColor(ENC ? .5 : 0, ENC ? .5 : 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }
+  function initAll() {
+    gl.useProgram(PI.p); gl.uniform1f(PI.L.uEnc, 0); draw(map.r);
+    for (const f of [ink.r, ink.w]) { gl.bindFramebuffer(gl.FRAMEBUFFER, f.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    clearVel();
+  }
+  resize();
+
+  // 自動滴墨（不接收手指）
+  const pal = [[.13, .22, .75], [.6, .58, .04], [.08, .38, .1], [.42, .12, .05], [.3, .36, .7], [.03, .06, .35], [0, 0, 0]];
+  const pick = () => pal[Math.random() * pal.length | 0];
+  const drops = [];
+  const addDrop = (x, y) => drops.push({ x, y, c: pick(), s: .12 + Math.random() * .12 });
+
+  // 玻璃元素：[選擇器, 折射強度, 霧化程度, 圓形]
+  const GLASS = [
+    ['.album-card', 1, 1, 0], ['.track', .55, .6, 0], ['.play-big', 1, .8, 1], ['.icon-btn.round-bg', .8, .8, 1],
+    ['#mini', .9, 0, 0], ['.info-card', .8, 1.4, 0], ['.play-main', 1, .8, 1],
+  ];
+  const gSel = GLASS.map(g => g[0]).join(',');
+  let gEls = [], gAt = -1e9;
+  const RA = new Float32Array(MAXR * 4), QA = new Float32Array(MAXR * 4);
+  function collect(now, sx, sy) {
+    if (now - gAt > 300) { gEls = [...document.querySelectorAll(gSel)]; gAt = now; }
+    let n = 0;
+    const vh = innerHeight, vw = innerWidth;
+    for (const el of gEls) {
+      if (n >= MAXR) break;
+      if (!el.isConnected) continue;
+      const g = el.__glass || (el.__glass = GLASS.find(x => el.matches(x[0])));
+      let a;
+      if (el.id === 'mini') a = el.classList.contains('away') || el.classList.contains('under') ? 0 : 1;
+      else if (el.closest('#player')) a = VIS.player;
+      else a = VIS.app;
+      if (a < .02 || !el.getClientRects().length || el.closest('.album-topbar.solid')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+      const rad = g[3] ? Math.min(r.width, r.height) / 2 : (el.__rad ?? (el.__rad = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 12));
+      const j = n * 4;
+      RA[j] = (r.left + r.width / 2) * sx; RA[j + 1] = cv.height - (r.top + r.height / 2) * sy;
+      RA[j + 2] = r.width / 2 * sx; RA[j + 3] = r.height / 2 * sy;
+      QA[j] = Math.min(rad * sx, RA[j + 2], RA[j + 3]); QA[j + 1] = g[1] * a * DBG.glass; QA[j + 2] = g[2]; QA[j + 3] = DBG.glass ? a : 0;
+      n++;
+    }
+    DBG.n = n;
+    return n;
+  }
+
+  let T = 0, autoT = 2;
+  function frame(now, rawDt) {
+    if (dead || !ready) return;
+    resize();
+    const dt = Math.min(rawDt, 1 / 30) * P.speed * DBG.speed * (reduce ? .35 : 1);
+    T += dt;
+    const A = cv.width / cv.height;
+    if (dt > 0) {   // 暫停（DBG.speed = 0）時整個模擬都不動
+    if (P.auto) { autoT -= dt; if (autoT < 0) { autoT = 5 + Math.random() * 6; addDrop(.15 + Math.random() * .7, .15 + Math.random() * .7); } }
+    const d = drops.shift();
+    const drop = d ? [d.x, d.y, d.s] : [0, 0, 0], dink = d ? d.c : [0, 0, 0];
+    // 速度
+    gl.useProgram(PV.p); const L = PV.L;
+    bindT(0, vel.r.t); gl.uniform1i(L.uVel, 0);
+    gl.uniform1f(L.uEnc, ENC); gl.uniform1f(L.uDt, dt); gl.uniform1f(L.uTime, T); gl.uniform1f(L.uAspect, A); gl.uniform1f(L.uCurl, P.curl);
+    gl.uniform3f(L.uMouse, .5, .5, 0); gl.uniform2f(L.uMouseVel, 0, 0); gl.uniform3fv(L.uDrop, drop);
+    draw(vel.w); vel.swap();
+    // 座標場
+    if (hasF) {
+      gl.useProgram(PM.p); const Q = PM.L;
+      bindT(0, map.r.t); bindT(1, vel.r.t); gl.uniform1i(Q.uMap, 0); gl.uniform1i(Q.uVel, 1);
+      gl.uniform1f(Q.uEnc, ENC); gl.uniform1f(Q.uDt, dt); gl.uniform1f(Q.uRest, P.rest * P.rest * .05);
+      gl.uniform1f(Q.uAspect, A); gl.uniform1f(Q.uTime, T);
+      draw(map.w); map.swap();
+    }
+    // 墨層
+    gl.useProgram(PK.p); const D = PK.L;
+    bindT(0, ink.r.t); bindT(1, vel.r.t); gl.uniform1i(D.uInk, 0); gl.uniform1i(D.uVel, 1);
+    gl.uniform1f(D.uEnc, ENC); gl.uniform2f(D.uTx, 1 / ink.r.w, 1 / ink.r.h); gl.uniform1f(D.uDt, dt);
+    gl.uniform1f(D.uDiff, P.diff * .6); gl.uniform1f(D.uFade, .0006 + P.rest * .004);
+    gl.uniform1f(D.uAspect, A); gl.uniform1f(D.uTime, T);
+    gl.uniform3f(D.uMouse, .5, .5, 0); gl.uniform3f(D.uMouseInk, 0, 0, 0);
+    gl.uniform3fv(D.uDrop, drop); gl.uniform3fv(D.uDropInk, dink);
+    draw(ink.w); ink.swap();
+    }
+    // 顯示（含玻璃）
+    const sx = cv.width / cv.clientWidth, sy = cv.height / cv.clientHeight;
+    const n = collect(now, sx, sy);
+    gl.useProgram(PS.p); const S = PS.L;
+    bindT(0, map.r.t); bindT(1, ink.r.t); bindT(2, vel.r.t); bindT(3, baseTex);
+    gl.uniform1i(S.uMap, 0); gl.uniform1i(S.uInk, 1); gl.uniform1i(S.uVel, 2); gl.uniform1i(S.uBase, 3);
+    gl.uniform1f(S.uUseMap, hasF ? 1 : 0); gl.uniform2fv(S.uCover, cover()); gl.uniform1f(S.uAspect, A);
+    gl.uniform1f(S.uEnc, ENC); gl.uniform2f(S.uRes, cv.width, cv.height); gl.uniform1f(S.uTime, T);
+    gl.uniform1f(S.uChroma, P.chroma); gl.uniform1f(S.uGlitch, P.glitch); gl.uniform1f(S.uGrain, P.grain);
+    gl.uniform1f(S.uDim, VIS.dim); gl.uniform1f(S.uPx, sx);
+    gl.uniform1i(S.uN, n); gl.uniform4fv(S['uR[0]'], RA); gl.uniform4fv(S['uQ[0]'], QA);
+    draw(null);
+  }
+  loadBase('media/ink-base.jpg');
+  return { frame };
+  } catch (err) { console.warn('墨流背景無法啟動，改用靜態圖', err); fail(); return none; }
+})();
+
+/* ---------- 主迴圈：同一格畫面裡依序更新可見度、墨流、粒子 ---------- */
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(.1, Math.max(0, (now - last) / 1000)); last = now;
+  updateVis(dt);
+  Ink.frame(now, dt);
+  Dust.frame(now, dt);
+}
+requestAnimationFrame(loop);
+
+/* ---------- 開場：字體載入 → 粒子聚成標題 → 標題浮現 ---------- */
+let introEnd = 0;
+async function intro(cat) {
+  await Fonts.load(titleText(cat));
+  const el = $('#splash-title');
+  if (press(el)) {
+    Dust.add(el, .9);
+    // 等字排好再取樣（畫面在背景時不會有下一格，最多等 150ms）
+    await Promise.race([new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise(r => setTimeout(r, 150))]);
+    Dust.assemble(el);
+    setTimeout(() => $('#splash').classList.add('show-title'), 950);
+  }
+  introEnd = performance.now() + 2750;
+}
+
+return { press, pressAll, intro, introLeft: () => introEnd - performance.now(), VIS, DBG };
+})();
+</script>
+
+<script>
+{
+/* =========================================================
+   設定
+   ========================================================= */
+const CONFIG = {
+  CATALOG_URL: 'data/catalog.json',
+  MIN_SPLASH_MS: 3500,       // v4：開場墨流＋標題 3.5 秒（落指定）
+  MAX_SPLASH_MS: 8000,
+  AUTO_NEXT: true,
+  HAPTICS: true,
+  PUSH_MS: 420,              // 歌單頁推入／返回的時間
+  IOS_OVERLAY: true,         // iOS 觸覺用的透明開關；若發現影響捲動，改成 false 即可關掉
+};
+const LABELS = { bio:'創作者簡介', concept:'創作理念', message:'想表達的事' };
+
+/* =========================================================
+   觸覺回饋 Haptics
+   Android：navigator.vibrate()（正式 API）
+   iOS：Safari 沒有震動 API，只有「手指撥動系統開關」時會震一下。
+     ‧ 做法 A（v2 主要）：在每個按鈕上蓋一個看不見的 <input type=checkbox switch>，
+       手指其實是直接按在開關上 → 由系統自己震。
+     ‧ 做法 B（v1）：用程式點擊隱藏開關。iOS 26.5 起被 Apple 擋掉，只留給舊系統。
+   ========================================================= */
+const Haptics = (() => {
+  const ua = navigator.userAgent;
+  const isIOS = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const canVibrate = !isIOS && typeof navigator.vibrate === 'function';
+  const PATTERN = { light: 10, medium: 18, heavy: [14, 50, 14] };
+  function arm(root = document) {
+    if (!isIOS || !CONFIG.HAPTICS || !CONFIG.IOS_OVERLAY) return;
+    root.querySelectorAll('[data-act]:not([data-hx]):not([data-nohx])').forEach(el => {
+      el.dataset.hx = '1';
+      const s = document.createElement('input');
+      s.type = 'checkbox'; s.setAttribute('switch', ''); s.className = 'hx';
+      s.tabIndex = -1; s.setAttribute('aria-hidden', 'true');
+      el.appendChild(s);
+    });
+  }
+  function programmatic() {
+    const label = document.createElement('label');
+    label.setAttribute('aria-hidden', 'true'); label.style.display = 'none';
+    const input = document.createElement('input');
+    input.type = 'checkbox'; input.setAttribute('switch', '');
+    label.appendChild(input); document.head.appendChild(label);
+    label.click(); label.remove();
+  }
+  // e：觸發這次的事件。若手指本來就按在透明開關上，系統已經震過，不用再補
+  function fire(kind = 'light', e) {
+    if (!CONFIG.HAPTICS) return;
+    try {
+      if (canVibrate) { navigator.vibrate(PATTERN[kind] ?? 10); return; }
+      if (isIOS && !(e && e.target && e.target.classList && e.target.classList.contains('hx'))) programmatic();
+    } catch (_) {}
+  }
+  return { fire, arm, programmatic, isIOS, canVibrate };
+})();
+window.Haptics = Haptics;
+
+/* =========================================================
+   小工具
+   ========================================================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = sec => { if (!isFinite(sec) || sec < 0) return '–:––'; sec = Math.floor(sec); return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ICON = {
+  play:  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>',
+  back:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  chev:  '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+};
+// 播放鍵的圖示只在狀態改變時換，避免把按鈕上的透明開關一起洗掉
+function setIcon(el, name) { if (!el || el.dataset.icon === name) return; const hx = el.querySelector('.hx'); el.innerHTML = ICON[name]; if (hx) el.appendChild(hx); el.dataset.icon = name; }
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
+
+/* =========================================================
+   狀態
+   ========================================================= */
+const S = { cat:null, base:'./', albums:new Map(), album:null, index:-1, shownAlbum:undefined,
+            homeScroll:0, playerOpen:false, scrubbing:false, wantAnim:false, edgeAt:0, suppressClickUntil:0, anims:[], pending:null };
+const audio = $('#audio');
+const media = p => !p ? '' : (/^(https?:)?\/\//.test(p) ? p : S.base + p);
+const current = () => S.album ? S.album.tracks[S.index] : null;
+const totalSec = al => al.tracks.reduce((s, t) => s + (t.duration || 0), 0);
+const duration = () => isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (current()?.duration || 0);
+const ratio = () => { const d = duration(); return d ? clamp((audio.currentTime || 0) / d) : 0; };
+
+/* =========================================================
+   啟動
+   ========================================================= */
+async function boot() {
+  const t0 = performance.now();
+  const bar = $('#splash-bar');
+  const setP = p => bar.style.transform = `scaleX(${p})`;
+  let real = 0;
+  const tick = setInterval(() => setP(Math.min(real, (performance.now() - t0) / CONFIG.MIN_SPLASH_MS)), 80);
+  try {
+    const res = await fetch(CONFIG.CATALOG_URL, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(res.status);
+    S.cat = await res.json();
+  } catch (e) {
+    clearInterval(tick); $('.splash-bar').hidden = true;
+    $('#splash').insertAdjacentHTML('beforeend', '<div class="splash-error">資料載入失敗，請確認網路連線<br><button onclick="location.reload()">重新整理</button></div>');
+    return;
+  }
+  S.base = S.cat.exhibition?.mediaBase || './';
+  S.cat.albums.forEach(a => S.albums.set(a.id, a));
+  document.title = `${S.cat.exhibition?.title || ''} · 聆聽`;
+  $('#splash-title').textContent = S.cat.exhibition?.title || '';
+  await Visual.intro(S.cat);    // v4：載入標題字體、開始開場動畫（粒子聚成標題）
+  real = 0.25;
+  const covers = S.cat.albums.map(a => a.cover);
+  let done = 0;
+  await Promise.race([
+    Promise.all(covers.map(src => new Promise(r => { const i = new Image(); i.onload = i.onerror = () => { done++; real = 0.25 + 0.75 * done / covers.length; r(); }; i.src = media(src); }))),
+    sleep(CONFIG.MAX_SPLASH_MS),
+  ]);
+  real = 1;
+  const left = Math.max(CONFIG.MIN_SPLASH_MS - (performance.now() - t0), Visual.introLeft());   // v4：也等開場動畫演完
+  if (left > 0) await sleep(left);
+  setP(1); clearInterval(tick);
+  if (!history.state) history.replaceState({ d: 0 }, '', location.hash || '#/');
+  Haptics.arm();
+  render({ animate: false });
+  await sleep(150);
+  $('#splash').classList.add('done');
+}
+
+/* =========================================================
+   路由
+   #/  首頁　#/a/a1  歌單　#/a/a1/t/t03  播放器（可做成單曲 QR）　#haptics  觸覺測試
+   ========================================================= */
+function parse() {
+  if (location.hash === '#haptics') return { test: true };
+  const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  return p[0] === 'a' ? { album: p[1], track: p[2] === 't' ? p[3] : null } : {};
+}
+function nav(hash) { history.pushState({ d: (history.state?.d || 0) + 1 }, '', hash); render({ animate: true }); }
+function goBack(fallback) {
+  S.wantAnim = true;
+  if ((history.state?.d || 0) > 0) history.back();
+  else { history.replaceState({ d: 0 }, '', fallback); render({ animate: true }); }
+}
+// iOS 從螢幕邊緣側滑返回時，系統已經做了動畫，我們就不要再做一次
+document.addEventListener('touchstart', e => {
+  const x = e.touches[0].clientX;
+  if (x < 24 || x > innerWidth - 24) S.edgeAt = Date.now();
+}, { passive: true, capture: true });
+window.addEventListener('popstate', () => {
+  const animate = S.wantAnim || Date.now() - S.edgeAt > 900;
+  S.wantAnim = false;
+  render({ animate });
+});
+
+function render({ animate = true } = {}) {
+  if (!S.cat) return;
+  const r = parse();
+  $('#hxtest').hidden = !r.test;
+  if (r.test) { showTest(); return; }
+  const al = r.album && S.albums.get(r.album);
+  const tr = al && r.track && al.tracks.find(t => t.id === r.track);
+  if (tr) {
+    // 播放器打開時，下面那層維持原本的頁面；直接用單曲網址進來時才把歌單頁墊在下面
+    if (S.shownAlbum === undefined || (!S.playerOpen && S.shownAlbum !== al && !current())) showView(al, false);
+    if (current() !== tr) load(al, tr, false);
+    openPlayer(animate);
+    return;
+  }
+  closePlayer(animate);
+  showView(al || null, animate);
+}
+
+/* =========================================================
+   頁面切換：歌單頁從右邊推進來，返回時往右滑出（Spotify / iOS 推入）
+   ========================================================= */
+function showView(al, animate) {
+  if (S.shownAlbum === al) return;
+  if (S.pending) { S.anims.forEach(a => a.cancel()); S.pending(); }
+  const home = $('#view-home'), albumV = $('#view-album');
+  const goingIn = !!al;
+  const from = S.shownAlbum === undefined ? null : (S.shownAlbum ? albumV : home);
+  const fromScroll = window.scrollY;
+  if (S.shownAlbum === null) S.homeScroll = fromScroll;
+
+  if (al) buildAlbum(al); else buildHome();
+  const to = al ? albumV : home;
+  const toScroll = al ? 0 : S.homeScroll;
+  S.shownAlbum = al;
+
+  if (!animate || !from || from === to) {
+    if (from && from !== to) from.hidden = true;
+    to.hidden = false; window.scrollTo(0, toScroll); syncUI(); return;
+  }
+  // 把舊頁固定在原本捲動的位置，新頁正常排版，兩頁一起動
+  Object.assign(from.style, { position: 'fixed', top: (-fromScroll) + 'px', left: '0', right: '0', zIndex: goingIn ? '1' : '3' });
+  const tb = from.querySelector('.album-topbar'); if (tb) tb.style.top = fromScroll + 'px';
+  to.hidden = false; to.style.position = 'relative'; to.style.zIndex = goingIn ? '3' : '1';
+  window.scrollTo(0, toScroll);
+  (goingIn ? to : from).classList.add('moving');
+  const opt = { duration: CONFIG.PUSH_MS, easing: 'cubic-bezier(.32,.72,0,1)' };
+  const back = [{ transform: 'translateX(0)', filter: 'brightness(1)' }, { transform: 'translateX(-28%)', filter: 'brightness(.5)' }];
+  const front = [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }];
+  const aFrom = from.animate(goingIn ? back : [...front].reverse(), opt);
+  const aTo = to.animate(goingIn ? front : [...back].reverse(), opt);
+  S.anims = [aFrom, aTo];
+  const clear = el => ['position','top','left','right','zIndex'].forEach(k => el.style[k] = '');
+  const cleanup = () => {
+    S.pending = null; S.anims = [];
+    from.hidden = true; clear(from); clear(to);
+    if (tb) tb.style.top = '';
+    from.classList.remove('moving'); to.classList.remove('moving');
+  };
+  S.pending = cleanup;
+  aTo.finished.then(() => { if (S.pending === cleanup) cleanup(); }).catch(() => {});
+  syncUI();
+}
+
+function buildHome() {
+  const home = $('#view-home');
+  if (home.dataset.built) return;
+  const ex = S.cat.exhibition || {};
+  home.innerHTML = `
+    <header class="home-head">
+      <div class="eyebrow">${esc(ex.subtitle)}</div>
+      <h1>${esc(ex.title)}</h1>
+      <p class="home-intro">${esc(ex.intro)}</p>
+    </header>
+    <div class="section-label">歌單</div>
+    <div class="album-list">
+      ${S.cat.albums.map(a => `
+        <div class="album-card" data-nohx="1" data-act="open-album" data-id="${esc(a.id)}" role="button" tabindex="0" style="--album:${esc(a.color)}">
+          <img src="${esc(media(a.cover))}" alt="" width="104" height="104" decoding="async">
+          <span class="album-card-text">
+            <span class="album-card-sub">${esc(a.subtitle)}</span>
+            <span class="album-card-title">${esc(a.title)}</span>
+            <span class="meta">${a.tracks.length} 首作品${totalSec(a) ? ` · ${Math.max(1, Math.round(totalSec(a) / 60))} 分鐘` : ''}</span>
+          </span>
+          ${ICON.chev}
+        </div>`).join('')}
+    </div>
+    <p class="foot">建議配戴耳機聆聽 · 請留意展場音量</p>`;
+  home.dataset.built = '1';
+  Haptics.arm(home);
+  Visual.pressAll(home);    // v4：標題套活字印刷效果（只影響外觀）
+}
+
+function buildAlbum(al) {
+  const v = $('#view-album');
+  if (v.dataset.id === al.id) return;
+  v.dataset.id = al.id;
+  v.style.setProperty('--album', al.color || '');
+  v.innerHTML = `
+    <div class="album-topbar" style="--album:${esc(al.color)}">
+      <div class="icon-btn round-bg tap" data-act="back" role="button" tabindex="0" aria-label="返回">${ICON.back}</div>
+      <span class="tb-title">${esc(al.title)}</span>
+    </div>
+    <div class="album-hero">
+      <img class="album-hero-cover" src="${esc(media(al.cover))}" alt="" decoding="async">
+      <div class="album-sub">${esc(al.subtitle)}</div>
+      <h1>${esc(al.title)}</h1>
+      <p class="album-desc">${esc(al.description)}</p>
+      <div class="album-actions">
+        <span class="meta">${al.tracks.length} 首作品${totalSec(al) ? ` · ${Math.max(1, Math.round(totalSec(al) / 60))} 分鐘` : ''}</span>
+        <div class="play-big tap" data-act="play-album" role="button" tabindex="0" aria-label="播放歌單"></div>
+      </div>
+    </div>
+    <ol class="tracks">
+      ${al.tracks.map(t => `
+        <li><div class="track" data-nohx="1" data-act="play-track" data-track="${esc(t.id)}" role="button" tabindex="0">
+          <span class="track-thumb"><img src="${esc(media(t.cover))}" alt="" width="52" height="52" loading="lazy" decoding="async"><span class="eq"><i></i><i></i><i></i></span></span>
+          <span class="track-text"><span class="track-title">${esc(t.title)}</span><span class="track-artist">${esc(t.artist)}</span></span>
+          <span class="track-dur">${t.duration ? fmt(t.duration) : ''}</span>
+        </div></li>`).join('')}
+    </ol>`;
+  Haptics.arm(v);
+  Visual.pressAll(v);       // v4：標題套活字印刷效果（只影響外觀）
+}
+window.addEventListener('scroll', () => {
+  const tb = $('#view-album .album-topbar'); if (!tb || $('#view-album').hidden) return;
+  tb.classList.toggle('solid', window.scrollY > 240);
+}, { passive: true });
+
+/* =========================================================
+   播放
+   ========================================================= */
+function load(al, tr, autoplay, dir = 0) {
+  const same = current() === tr;
+  S.album = al; S.index = al.tracks.indexOf(tr);
+  if (!same) { audio.src = media(tr.audio); audio.preload = 'auto'; }
+  fillPlayer(dir); setMediaSession(); syncUI();
+  const mini = $('#mini');
+  if (mini.hidden) { mini.hidden = false; void mini.offsetWidth; }   // 第一次出現：從底下滑上來
+  if (!S.playerOpen) mini.classList.remove('away');
+  document.body.classList.add('has-mini');
+  if (autoplay) play();
+}
+function play() { const p = audio.play(); if (p) p.catch(err => { if (err.name !== 'AbortError') toast('無法播放，請再點一次播放鍵'); syncUI(); }); }
+function toggle() { if (!current()) return; audio.paused ? play() : audio.pause(); }
+function step(dir) {
+  if (!S.album) return;
+  if (dir < 0 && audio.currentTime > 3) { audio.currentTime = 0; return; }
+  const i = S.index + dir;
+  if (i < 0 || i >= S.album.tracks.length) { if (dir < 0) audio.currentTime = 0; return; }
+  load(S.album, S.album.tracks[i], true, dir);
+  if (S.playerOpen) history.replaceState(history.state, '', `#/a/${S.album.id}/t/${current().id}`);
+}
+audio.addEventListener('ended', () => {
+  if (CONFIG.AUTO_NEXT && S.index < S.album.tracks.length - 1) step(1);
+  else { audio.currentTime = 0; syncUI(); }
+});
+audio.addEventListener('error', () => { if (audio.src) { toast('音檔載入失敗，請檢查網路'); syncUI(); } });
+['play','pause','playing','waiting','canplay','loadedmetadata'].forEach(ev => audio.addEventListener(ev, syncUI));
+audio.addEventListener('timeupdate', updateProgress);
+
+/* =========================================================
+   更新畫面
+   ========================================================= */
+function fillPlayer(dir = 0) {
+  const t = current(); if (!t) return;
+  const color = t.color || S.album.color || '';
+  $('#player').style.setProperty('--album', color);
+  $('#mini').style.setProperty('--album', color);
+  const img = $('#p-cover'), src = media(t.cover);
+  if (img.getAttribute('src') !== src) {
+    if (dir && S.playerOpen) {
+      // 換歌：封面往旁邊滑出去，新的從另一邊滑進來
+      const n = new Image(); n.src = src;
+      img.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-dir * 35}%)`, opacity: 0 }], { duration: 170, easing: 'ease-in', fill: 'forwards' })
+        .finished.then(() => {
+          img.src = src;
+          img.animate([{ transform: `translateX(${dir * 35}%)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+        });
+    } else img.src = src;
+  }
+  $('#p-album').textContent = S.album.title;
+  $('#p-title').textContent = t.title;
+  $('#p-artist').textContent = t.artist;
+  $('#p-artist2').textContent = t.artist;
+  for (const k of ['bio', 'concept', 'message']) { $(`#p-${k}`).textContent = t[k] || ''; $(`#c-${k}`).hidden = !t[k]; }
+  $('#m-cover').src = src;
+  $('#m-title').textContent = t.title;
+  $('#m-artist').textContent = t.artist;
+  const mt = $('#m-text'); mt.classList.remove('swap'); void mt.offsetWidth; mt.classList.add('swap');
+  if (!dir) $('#player-scroll').scrollTop = 0;
+  updateProgress();
+}
+document.querySelectorAll('[data-label]').forEach(h => h.textContent = LABELS[h.dataset.label]);
+
+function syncUI() {
+  const playing = !audio.paused && !audio.ended;
+  const loading = !!audio.src && !audio.paused && audio.readyState < 3;
+  document.body.classList.toggle('is-playing', playing);
+  setIcon($('#p-play'), playing ? 'pause' : 'play');
+  $('#p-play').classList.toggle('loading', loading);
+  setIcon($('#m-play'), playing ? 'pause' : 'play');
+  setIcon(document.querySelector('.play-big'), (playing && S.shownAlbum && S.shownAlbum === S.album) ? 'pause' : 'play');
+  const cur = current();
+  document.querySelectorAll('.track').forEach(el =>
+    el.classList.toggle('current', !!cur && S.shownAlbum === S.album && el.dataset.track === cur.id));
+}
+
+function paintProgress(r, label) {
+  const d = duration();
+  $('#m-bar').style.width = (r * 100) + '%';
+  $('#p-fill').style.width = (r * 100) + '%';
+  $('#p-knob').style.left = (r * 100) + '%';
+  $('#p-cur').textContent = fmt(r * d);
+  $('#p-dur').textContent = fmt(d);
+  $('#p-bar').setAttribute('aria-valuenow', Math.round(r * 100));
+  if (label) $('#m-artist').textContent = `${fmt(r * d)} / ${fmt(d)}`;
+}
+function updateProgress() {
+  if (!current() || S.scrubbing) return;
+  paintProgress(ratio());
+  const d = duration();
+  if ('mediaSession' in navigator && d && navigator.mediaSession.setPositionState) {
+    try { navigator.mediaSession.setPositionState({ duration: d, position: Math.min(audio.currentTime || 0, d), playbackRate: 1 }); } catch (_) {}
+  }
+}
+function seekTo(r) { const d = isFinite(audio.duration) ? audio.duration : 0; if (d) audio.currentTime = r * d; }
+
+/* 播放器的進度條：按哪裡跳哪裡，也可以拖 */
+(() => {
+  const bar = $('#p-bar'), track = bar.querySelector('.pbar-track');
+  let id = null;
+  const at = x => { const b = track.getBoundingClientRect(); return clamp((x - b.left) / b.width); };
+  bar.addEventListener('pointerdown', e => {
+    if (!current()) return;
+    id = e.pointerId; bar.setPointerCapture(id); bar.classList.add('active');
+    S.scrubbing = true; paintProgress(at(e.clientX));
+  });
+  bar.addEventListener('pointermove', e => { if (e.pointerId === id) paintProgress(at(e.clientX)); });
+  const end = e => {
+    if (e.pointerId !== id) return;
+    seekTo(at(e.clientX)); id = null; bar.classList.remove('active');
+    S.scrubbing = false; Haptics.fire('light', e); updateProgress();
+  };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  bar.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight') audio.currentTime = Math.min(duration(), audio.currentTime + 5);
+    if (e.key === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
+  });
+})();
+
+/* 迷你播放列：點一下開播放器／左右拖動調進度／往上滑開播放器 */
+(() => {
+  const mini = $('#mini');
+  let g = null;
+  mini.addEventListener('pointerdown', e => {
+    if (!current() || S.playerOpen) return;
+    g = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: null, r0: ratio(), w: mini.clientWidth };
+  });
+  mini.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.mode) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+        g.mode = 'scrub'; S.scrubbing = true; mini.classList.add('scrubbing');
+        try { mini.setPointerCapture(g.id); } catch (_) {}
+      } else if (dy < -12 && Math.abs(dy) > Math.abs(dx)) {
+        g.mode = 'up'; mini.classList.add('dragging');
+        try { mini.setPointerCapture(g.id); } catch (_) {}
+      }
+    }
+    if (g.mode === 'scrub') { g.r = clamp(g.r0 + dx / (g.w * 0.85)); paintProgress(g.r, true); }
+    if (g.mode === 'up') mini.style.transform = `translateY(${Math.max(dy, -80) * 0.6}px)`;
+  });
+  const end = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dy = e.clientY - g.y;
+    if (g.mode) S.suppressClickUntil = Date.now() + 400;
+    if (g.mode === 'scrub') {
+      seekTo(g.r ?? g.r0); S.scrubbing = false; mini.classList.remove('scrubbing');
+      $('#m-artist').textContent = current()?.artist || ''; updateProgress(); Haptics.fire('light', e);
+    }
+    if (g.mode === 'up') {
+      mini.classList.remove('dragging'); mini.style.transform = '';
+      if (dy < -36) { Haptics.fire('light', e); nav(`#/a/${S.album.id}/t/${current().id}`); }
+    }
+    g = null;
+  };
+  mini.addEventListener('pointerup', end); mini.addEventListener('pointercancel', end);
+})();
+
+/* 鎖定畫面 / 控制中心 */
+function setMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  const t = current();
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: t.title, artist: t.artist, album: S.album.title,
+    artwork: [{ src: new URL(media(t.cover), location.href).href, sizes: '800x800', type: 'image/jpeg' }],
+  });
+}
+if ('mediaSession' in navigator) {
+  const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (_) {} };
+  h('play', play); h('pause', () => audio.pause());
+  h('previoustrack', () => step(-1)); h('nexttrack', () => step(1));
+  h('seekto', d => { if (d.seekTime != null) audio.currentTime = d.seekTime; });
+}
+
+/* =========================================================
+   播放器：由下往上推開、往下拉關閉
+   ========================================================= */
+function openPlayer(animate = true) {
+  if (S.playerOpen) return;
+  S.playerOpen = true;
+  const p = $('#player');
+  if (!animate) { p.classList.add('instant'); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.remove('instant'))); }
+  p.style.transform = ''; p.classList.add('open'); p.setAttribute('aria-hidden', 'false');
+  const m = $('#mini'); m.classList.add('under'); m.style.opacity = '';
+  document.documentElement.classList.add('lock');
+}
+function closePlayer(animate = true) {
+  const m = $('#mini');
+  if (!S.playerOpen) { if (current()) m.classList.remove('away', 'under'); return; }
+  S.playerOpen = false;
+  const p = $('#player');
+  if (!animate) { p.classList.add('instant'); requestAnimationFrame(() => requestAnimationFrame(() => p.classList.remove('instant'))); }
+  p.classList.remove('open', 'dragging'); p.style.transform = ''; p.setAttribute('aria-hidden', 'true');
+  m.classList.remove('under', 'away'); m.style.opacity = '';
+  document.documentElement.classList.remove('lock');
+}
+(() => {
+  const sheet = $('#player'), sc = $('#player-scroll'), mini = $('#mini');
+  let y0 = null, dy = 0, t0 = 0;
+  sc.addEventListener('touchstart', e => {
+    if (e.target.closest('.pbar')) { y0 = null; return; }
+    y0 = sc.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0; t0 = Date.now();
+  }, { passive: true });
+  sc.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0) {
+      e.preventDefault(); sheet.classList.add('dragging'); sheet.style.transform = `translateY(${dy}px)`;
+      mini.classList.add('dragging'); mini.classList.remove('under'); mini.style.opacity = clamp(dy / 320);
+    } else { y0 = null; sheet.classList.remove('dragging'); sheet.style.transform = ''; mini.classList.remove('dragging'); mini.classList.add('under'); mini.style.opacity = ''; }
+  }, { passive: false });
+  sc.addEventListener('touchend', e => {
+    if (y0 === null) return;
+    sheet.classList.remove('dragging'); mini.classList.remove('dragging');
+    const fast = dy > 60 && dy / (Date.now() - t0) > 0.6;     // 快速往下甩也算
+    if (dy > 140 || fast) { Haptics.fire('light', e); goBack(`#/a/${S.album.id}`); }
+    else { sheet.style.transform = ''; mini.classList.add('under'); mini.style.opacity = ''; }
+    y0 = null;
+  });
+})();
+
+/* =========================================================
+   觸覺測試頁
+   ========================================================= */
+function showTest() {
+  const inFrame = (() => { try { return window.top !== window; } catch (_) { return true; } })();
+  $('#hx-env').innerHTML = [
+    `系統判斷：${Haptics.isIOS ? 'iOS / iPadOS' : '非 iOS'}`,
+    `支援 switch 開關：${'switch' in HTMLInputElement.prototype ? '是' : '否'}`,
+    `支援 vibrate：${typeof navigator.vibrate === 'function' ? '是' : '否'}`,
+    `在框架（iframe）裡：${inFrame ? '是（例如在 Claude 裡預覽）' : '否'}`,
+    `UA：${esc(navigator.userAgent)}`,
+  ].join('<br>');
+  Haptics.arm($('#hxtest'));
+}
+const hxLog = msg => { const l = $('#hx-log'); l.textContent = `${new Date().toLocaleTimeString()} ${msg}\n` + l.textContent; };
+$('#hx-real').addEventListener('change', () => hxLog('1 真開關：已撥動'));
+
+/* =========================================================
+   點擊（統一處理）
+   ========================================================= */
+/* =========================================================
+   分辨「點一下」和「滑動」
+   ‧ 手指移動超過 10px、或畫面有捲動 → 這次不算點擊
+   ‧ 列表正在慣性捲動時按下去 → 只是要讓它停下來，不算點擊
+   ‧ 按住超過 0.7 秒才放開 → 不算點擊
+   ‧ 列表的按下高亮延遲 90ms 才出現，滑動時就不會閃一下
+   ========================================================= */
+const G = { x: 0, y: 0, t: 0, moved: false, flingStop: false, lastScroll: 0, endAt: 0, el: null, timer: 0 };
+function unpress() { clearTimeout(G.timer); if (G.el) { G.el.classList.remove('pressed'); G.el = null; } }
+document.addEventListener('scroll', () => { G.lastScroll = Date.now(); if (G.t && !G.endAt) { G.moved = true; unpress(); } }, { capture: true, passive: true });
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  G.x = t.clientX; G.y = t.clientY; G.t = Date.now(); G.endAt = 0; G.moved = false;
+  G.flingStop = Date.now() - G.lastScroll < 120;
+  unpress();
+  const el = e.target.closest('.track, .album-card');
+  if (el && !G.flingStop) G.timer = setTimeout(() => { if (!G.moved) { el.classList.add('pressed'); G.el = el; } }, 90);
+}, { capture: true, passive: true });
+document.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - G.x, t.clientY - G.y) > 10) { G.moved = true; unpress(); }
+}, { capture: true, passive: true });
+document.addEventListener('touchend', () => { G.endAt = Date.now(); setTimeout(unpress, 160); }, { capture: true, passive: true });
+document.addEventListener('touchcancel', () => { G.endAt = Date.now(); G.moved = true; unpress(); }, { capture: true, passive: true });
+const notATap = () => G.endAt && Date.now() - G.endAt < 700 && (G.moved || G.flingStop || G.endAt - G.t > 700);
+
+document.addEventListener('click', e => {
+  if (Date.now() < S.suppressClickUntil) { e.preventDefault(); e.stopPropagation(); return; }
+  if (notATap()) { e.preventDefault(); e.stopPropagation(); return; }
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  switch (el.dataset.act) {
+    case 'open-album': Haptics.fire('light', e); nav(`#/a/${el.dataset.id}`); break;
+    case 'back': Haptics.fire('light', e); goBack('#/'); break;
+    case 'play-track': {
+      // Spotify 邏輯：點別首 → 換歌、留在歌單頁；點「正在播的那首」→ 打開播放器
+      Haptics.fire('light', e);
+      const al = S.shownAlbum, tr = al.tracks.find(t => t.id === el.dataset.track);
+      if (current() === tr) { if (audio.paused) play(); nav(`#/a/${al.id}/t/${tr.id}`); }
+      else load(al, tr, true);
+      break;
+    }
+    case 'play-album': {
+      Haptics.fire('medium', e);
+      const al = S.shownAlbum;
+      if (S.album === al && current()) toggle(); else load(al, al.tracks[0], true);
+      break;
+    }
+    case 'toggle': Haptics.fire('medium', e); toggle(); break;
+    case 'prev': Haptics.fire('light', e); step(-1); break;
+    case 'next': Haptics.fire('light', e); step(1); break;
+    case 'open-player': Haptics.fire('light', e); if (current()) nav(`#/a/${S.album.id}/t/${current().id}`); break;
+    case 'close-player': Haptics.fire('light', e); goBack(`#/a/${S.album.id}`); break;
+    case 'hx-test': {
+      const m = el.dataset.m;
+      if (m === 'overlay') hxLog(e.target.classList.contains('hx') ? '2 透明開關：手指按到開關了' : '2 透明開關：沒按到開關（非 iOS 不會加）');
+      if (m === 'label') { Haptics.programmatic(); hxLog('3 程式點擊：已執行'); }
+      if (m === 'vibrate') { const ok = typeof navigator.vibrate === 'function' && navigator.vibrate(30); hxLog(`4 vibrate：${ok ? '已送出' : '這個瀏覽器不支援或被擋'}`); }
+      break;
+    }
+    case 'hx-close': history.replaceState({ d: 0 }, '', '#/'); render({ animate: false }); break;
+  }
+});
+// 鍵盤操作（role=button）
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-act]')) { e.preventDefault(); e.target.click(); }
+});
+document.addEventListener('touchstart', () => {}, { passive: true });
+
+boot();
+}
+</script>
+</body>
+</html>

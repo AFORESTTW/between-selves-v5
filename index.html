@@ -61,7 +61,7 @@ html.lock,html.lock body{overflow:hidden}
 #splash .splash-title .run-cj{font-size:min(21vw,104px);line-height:1.15;letter-spacing:.1em;margin-right:-.1em}
 #splash .splash-title .run-lt{font-size:min(6.2vw,30px);letter-spacing:.32em;margin:.55em -.32em 0 0}
 #splash .splash-title .ch{opacity:0;transition:opacity 1s ease calc(var(--i) * .09s)}
-#splash.show-title .splash-title .ch{opacity:var(--ink)}
+#splash.show-title .splash-title .ch{opacity:1}
 .splash-bar{display:none}
 .splash-error{font-size:14px;color:var(--text-2);text-align:center;padding:0 32px}
 .splash-error button{margin-top:12px;padding:10px 20px;border-radius:99px;background:rgba(255,255,255,.12);color:var(--text);border:0;font:inherit;
@@ -263,16 +263,34 @@ html.no-gl body::before{content:"";position:fixed;inset:0;z-index:0;background:u
 html.no-gl :is(.album-card,.track,.info-card,.play-big,.play-main,.icon-btn.round-bg){
   -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5)}
 
-/* ---------- 活字印刷標題 ----------
-   每個字稍微歪斜、高低不齊、吃墨不均（遮罩），並隨水流輕輕浮動；粒子由 JS 畫在 #dust */
-.press{font-family:var(--font-title);font-weight:700;text-shadow:0 1px 1px rgba(0,0,0,.35)}
-.press .run{display:inline-block;
-  -webkit-mask-image:url(media/press-mask.png);mask-image:url(media/press-mask.png);
-  -webkit-mask-size:7em;mask-size:7em;-webkit-mask-position:var(--mx) var(--my);mask-position:var(--mx) var(--my)}
-.press .ch{display:inline-block;opacity:var(--ink);transform:translate(var(--dx),var(--dy)) rotate(var(--rot));
-  animation:typeFloat var(--dur) ease-in-out var(--del) infinite alternate}
+/* ---------- 標題字（v5，參考主視覺海報） ----------
+   ‧ 長體：字拉長變窄（像海報的「我之間」）
+   ‧ 顆粒：字是帶顆粒的白（遮罩 media/grain.png，慢慢換位置）
+   ‧ 雷射色邊：青、洋紅、螢光黃綠的亮色邊，加一道暗紅殘影（取代原本的紅藍分色）
+   ‧ 偶爾輕輕閃一下；雜訊方框、錯位、拉伸條紋由 JS 畫在 #dust */
+.press{font-family:var(--font-title);font-weight:700;--sx:.82;--sy:1.22;
+  text-shadow:
+    -.03em 0 rgba(0,255,236,.82),
+    .03em .012em rgba(255,46,214,.78),
+    0 -.024em rgba(214,255,40,.55),
+    .07em -.06em rgba(110,10,40,.5),
+    0 0 .2em rgba(120,255,240,.16);
+  animation:typeFlicker var(--fl,10s) linear var(--fld,0s) infinite}
+@keyframes typeFlicker{0%,30.6%,32.4%,63.8%,64.6%,65.4%,100%{opacity:1}31.2%{opacity:.76}31.8%{opacity:.9}64.2%{opacity:.84}65%{opacity:.92}}
+/* 長體：整段字左右壓窄、上下拉高（往上長，所以上面多留一點空間） */
+.press .run{display:inline-block;transform:scale(var(--sx),var(--sy));transform-origin:0 100%;
+  margin-top:calc((var(--sy) - 1) * 1.05em)}
+#splash .press .run,.foot.press .run{transform-origin:50% 100%}
+.press .ch{display:inline-block;
+  -webkit-mask-image:url(media/grain.png);mask-image:url(media/grain.png);-webkit-mask-size:90px;mask-size:90px;
+  -webkit-mask-position:var(--gx) var(--gy);mask-position:var(--gx) var(--gy);
+  animation:typeFloat var(--dur) ease-in-out var(--del) infinite alternate,typeGrain 1.8s steps(1) infinite}
 .press .sp{display:inline-block;width:.32em}
-@keyframes typeFloat{to{transform:translate(calc(var(--dx) + var(--fx)),calc(var(--dy) + var(--fy))) rotate(calc(var(--rot) + var(--fr)))}}
+@keyframes typeFloat{from{transform:none}to{transform:translate(var(--fx),var(--fy)) rotate(var(--fr))}}
+@keyframes typeGrain{33%{-webkit-mask-position:calc(var(--gx) + 41px) calc(var(--gy) + 17px);mask-position:calc(var(--gx) + 41px) calc(var(--gy) + 17px)}
+  66%{-webkit-mask-position:calc(var(--gx) + 23px) calc(var(--gy) - 31px);mask-position:calc(var(--gx) + 23px) calc(var(--gy) - 31px)}}
+/* 頁尾小字：色邊放淡，維持灰灰淡淡 */
+.foot.press{--sx:1;--sy:1;text-shadow:-.03em 0 rgba(0,255,236,.22),.03em 0 rgba(255,46,214,.22)}
 
 @media (min-width:700px){
   .page>*,.album-topbar{max-width:560px;margin-left:auto;margin-right:auto}
@@ -397,10 +415,10 @@ const Fonts = {
       } catch (_) {}
     }
     this.ready = true;
-    Dust.resample();
+    Glitch.resample();
   },
 };
-document.fonts?.addEventListener?.('loadingdone', () => Dust.resample());
+document.fonts?.addEventListener?.('loadingdone', () => Glitch.resample());
 
 /* ---------- 活字：把標題拆成一個一個字，每個字稍微歪、高低不齊、吃墨不均 ---------- */
 const CJK = /[\u2E80-\u303F\u3400-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/;
@@ -425,10 +443,13 @@ function press(el) {
   el.innerHTML = runs.map(run => {
     const s = run.s.trim(); if (!s) return '';
     const chars = [...s].map(c => c === ' ' ? '<span class="sp"> </span>' :
-      `<span class="ch" style="--dx:${pm(r, .025)}em;--dy:${pm(r, .04)}em;--rot:${pm(r, 1.5)}deg;--fx:${pm(r, .7)}px;--fy:${pm(r, 1)}px;--fr:${pm(r, .8)}deg;` +
-      `--dur:${(5 + r() * 4).toFixed(2)}s;--del:${(-r() * 9).toFixed(2)}s;--ink:${(.82 + r() * .18).toFixed(2)};--i:${i++}">${esc(c)}</span>`).join('');
-    return `<span class="run run-${run.kind}" style="--mx:${(r() * 200) | 0}px;--my:${(r() * 200) | 0}px">${chars}</span>`;
+      `<span class="ch" style="--fx:${pm(r, .6)}px;--fy:${pm(r, .9)}px;--fr:${pm(r, .5)}deg;--gx:${(r() * 90) | 0}px;--gy:${(r() * 90) | 0}px;` +
+      `--dur:${(9 + r() * 6).toFixed(2)}s;--del:${(-r() * 15).toFixed(2)}s;--i:${i++}">${esc(c)}</span>`).join('');
+    return `<span class="run run-${run.kind}">${chars}</span>`;
   }).filter(Boolean).join(' ');
+  // 每個標題閃爍的節奏都不一樣（8～14 秒一輪，只閃一兩下）
+  el.style.setProperty('--fl', (8 + r() * 6).toFixed(1) + 's');
+  el.style.setProperty('--fld', (-r() * 14).toFixed(1) + 's');
   el.classList.add('press');
   return el;
 }
@@ -436,45 +457,141 @@ function press(el) {
 const PRESS = [['.home-head h1', 1], ['.section-label', .5], ['.album-card-title', .7], ['.album-card-sub', .35], ['.foot', .15],
                ['.album-hero h1', 1], ['.album-hero .album-sub', .4]];
 function pressAll(root) {
-  for (const [sel, rate] of PRESS) root.querySelectorAll(sel).forEach(el => { if (press(el)) Dust.add(el, rate); });
+  for (const [sel, rate] of PRESS) root.querySelectorAll(sel).forEach(el => { if (press(el)) Glitch.add(el, rate); });
 }
 
-/* ---------- 墨粒子：從字的邊緣慢慢飄散；開場時從四周聚成字 ---------- */
-const Dust = (() => {
+/* ---------- 雜訊方框（參考主視覺海報）：取代原本的墨粒子 ----------
+   每個標題各自、不定時出現幾種故障效果，維持一下就消失（顏色都是雷射般的亮色）：
+   ‧ 色塊：一小塊亮色雜訊蓋在筆畫上（只蓋在字上，像海報「我」字上的彩色方塊）
+   ‧ 錯位：一條橫向切片往旁邊偏移，帶青／洋紅色邊
+   ‧ 拉伸：字的一小條被拉長成長長的條紋（往下滴，或往旁邊拖）
+   ‧ 條碼：一小段直條紋（只出現在大字）
+   開場的標題最密、最炫；首頁和歌單頁的標題平常隔幾秒才一次。 */
+const Glitch = (() => {
   const cv = $('#dust'), ctx = cv.getContext('2d');
   const items = new Set();
-  let parts = [], W = 0, H = 0, dpr = 1, T = 0;
-  const MAX = 900;
-  const COLORS = ['242,238,230', '242,238,230', '242,238,230', '120,150,255', '205,200,90', '120,190,120'];
+  let W = 0, H = 0, dpr = 1;
+  const TINT = { c: '0,255,236', m: '255,46,214', y: '214,255,40', b: '70,130,255', w: '255,255,255' };
+  const KEYS = Object.keys(TINT), LASER = ['c', 'm', 'y'];
+  const R = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.random() * a.length | 0];
+  // 亮色雜訊貼圖（每種顏色一張 64×64；夾雜白點，像雷射光的閃粒）
+  const scr = document.createElement('canvas'), sx = scr.getContext('2d');
+  const noise = {};
+  for (const k of KEYS) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const o = c.getContext('2d'), img = o.createImageData(64, 64), [r, g, b] = TINT[k].split(',').map(Number);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = Math.random();
+      if (v > .93) { img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; img.data[i + 3] = 255; continue; }
+      const s = .55 + v * .8;
+      img.data[i] = Math.min(255, r * s); img.data[i + 1] = Math.min(255, g * s); img.data[i + 2] = Math.min(255, b * s);
+      img.data[i + 3] = v < .1 ? 0 : 255;
+    }
+    o.putImageData(img, 0, 0);
+    noise[k] = sx.createPattern(c, 'repeat');
+  }
+  let nx = 0, ny = 0, step = 0, stepAt = 0;   // 雜訊的位置每 125ms 換一次（約每秒 8 次，不會太快）
+
   function size() { dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   size();
   let rt; addEventListener('resize', () => { size(); clearTimeout(rt); rt = setTimeout(resample, 200); });
-  function add(el, rate = .5) { const it = { el, rate, edge: null, fill: null, acc: 0, x: 0, y: 0, vis: 0 }; items.add(it); return it; }
-  function resample() { for (const it of items) it.edge = null; }
-  // 把字畫到看不見的畫布上，找出字的筆畫（fill）和邊緣（edge）
+  // rate：平常多常故障；level：一次多強（開場 = 2）
+  function add(el, rate = .5, level = 1) {
+    const it = { el, rate, level, bmp: null, tints: null, w: 0, h: 0, gw: 0, fs: 16, x: 0, y: 0, vis: 0, fx: [], next: performance.now() + R(800, 3000), boost: 0 };
+    items.add(it); return it;
+  }
+  function resample() { for (const it of items) it.bmp = null; }
+  // 把字畫到看不見的畫布上（白字＋青、洋紅、黃綠三份），故障效果都從這裡切；照 CSS 的長體一起拉長
   function sample(it) {
     const el = it.el, r = el.getBoundingClientRect();
     if (!r.width || !r.height) return false;
     const w = Math.ceil(r.width) + 4, h = Math.ceil(r.height) + 4;
-    const oc = sample.c || (sample.c = document.createElement('canvas'));
-    oc.width = w; oc.height = h;
-    const o = oc.getContext('2d', { willReadFrequently: true });
-    o.clearRect(0, 0, w, h); o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
-    for (const ch of el.querySelectorAll('.ch')) {
-      const c = ch.getBoundingClientRect(), cs = getComputedStyle(ch);
-      o.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      o.fillText(ch.textContent, c.left - r.left + c.width / 2 + 2, c.top - r.top + c.height / 2 + 2);
+    const mk = () => { const c = document.createElement('canvas'); c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr); const o = c.getContext('2d'); o.scale(dpr, dpr); return [c, o]; };
+    const [bmp, o] = mk();
+    o.fillStyle = '#fff'; o.textAlign = 'center'; o.textBaseline = 'middle';
+    let fs = 0, gw = 0;
+    for (const run of el.querySelectorAll('.run')) {
+      const m = new DOMMatrixReadOnly(getComputedStyle(run).transform === 'none' ? undefined : getComputedStyle(run).transform);
+      for (const ch of run.querySelectorAll('.ch')) {
+        const c = ch.getBoundingClientRect(), cs = getComputedStyle(ch);
+        fs = Math.max(fs, parseFloat(cs.fontSize) || 0);
+        gw = Math.max(gw, c.right - r.left + 2);       // 字實際排到哪裡（方框只出現在字的範圍）
+        o.save(); o.translate(c.left - r.left + c.width / 2 + 2, c.top - r.top + c.height / 2 + 2); o.scale(m.a, m.d);
+        o.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        o.fillText(ch.textContent, 0, 0); o.restore();
+      }
     }
-    const d = o.getImageData(0, 0, w, h).data;
-    const A = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : d[(y * w + x) * 4 + 3];
-    const edge = [], fill = [];
-    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
-      if (A(x, y) < 140) continue;
-      fill.push(x - 2, y - 2);
-      if (A(x - 3, y) < 60 || A(x + 3, y) < 60 || A(x, y - 3) < 60 || A(x, y + 3) < 60) edge.push(x - 2, y - 2);
+    const tints = {};
+    for (const k of LASER) {
+      const [t, to] = mk(); to.setTransform(1, 0, 0, 1, 0, 0); to.drawImage(bmp, 0, 0);
+      to.globalCompositeOperation = 'source-in'; to.fillStyle = `rgb(${TINT[k]})`; to.fillRect(0, 0, t.width, t.height);
+      tints[k] = t;
     }
-    it.edge = edge; it.fill = fill;
+    Object.assign(it, { bmp, tints, w, h, fs: fs || 16, gw: Math.min(w, gw || w) });
     return true;
+  }
+  function spawn(it, now) {
+    const hot = it.boost > now, lv = hot ? 2 : it.level, big = it.fs >= 26;
+    const n = lv >= 2 ? 2 + (Math.random() * 3 | 0) : (Math.random() < .3 ? 2 : 1);
+    const life = lv >= 2 ? 1.35 : 1, sz = lv >= 2 ? 1.4 : 1;
+    for (let k = 0; k < n; k++) {
+      const p = Math.random(), seed = Math.random() * 7 | 0;
+      if (p < .3) it.fx.push({ t: 'slice', t0: now, t1: now + R(180, 650) * life, seed,
+        y: R(0, it.h * .85), hh: Math.max(3, it.h * R(.05, .18) * sz), dx: (Math.random() < .5 ? -1 : 1) * Math.min(18, it.fs * R(.05, .18) * sz), c: pick(LASER) });
+      else if (p < .68) it.fx.push({ t: 'box', t0: now, t1: now + R(450, 1700) * life, seed,
+        x: R(0, it.gw * .85), y: R(0, it.h * .85), bw: it.fs * R(.18, .75) * sz, bh: it.fs * R(.08, .32) * sz, c: pick(KEYS),
+        free: Math.random() < .22, a: R(.75, 1) });
+      else if (p < .84 || !big) it.fx.push({ t: 'smear', t0: now, t1: now + R(250, 900) * life, seed,   // 往旁邊拖的長條紋
+        y: R(it.h * .1, it.h * .9), hh: Math.max(1.5, it.fs * R(.02, .06)), len: it.fs * R(.6, 2.2) * sz, dir: Math.random() < .5 ? -1 : 1, c: pick(LASER) });
+      else if (p < .94) it.fx.push({ t: 'drip', t0: now, t1: now + R(350, 1200) * life, seed,              // 往下滴的拉長條紋
+        x: R(0, it.gw * .9), ww: it.fs * R(.05, .22) * sz, len: it.fs * R(.15, .55) * sz, c: pick(LASER) });
+      else it.fx.push({ t: 'bars', t0: now, t1: now + R(300, 1100) * life, seed,
+        x: R(0, it.gw * .75), y: R(it.h * .35, it.h * .85), bw: it.fs * R(.4, .9), bh: it.fs * R(.1, .24) });
+    }
+    // 下一次：開場時很密；平常隔 2～5.5 秒（字越小越少）
+    it.next = now + (hot ? R(140, 420) : R(2200, 5500) / Math.max(.25, it.rate));
+  }
+  function drawFx(it, f) {
+    const ox = it.x - 2, oy = it.y - 2, pd = dpr, a0 = it.vis;
+    if (f.t === 'slice') {
+      const y = Math.max(0, f.y), h = Math.min(f.hh, it.h - y); if (h <= 0) return;
+      const cut = (img, dx, a) => { ctx.globalAlpha = a * a0; ctx.drawImage(img, 0, y * pd, img.width, h * pd, ox + dx, oy + y, it.w, h); };
+      cut(it.tints.c, f.dx - 3, .9); cut(it.tints.m, f.dx + 3, .9); cut(it.bmp, f.dx, 1);
+    } else if (f.t === 'box') {
+      const w = Math.min(f.bw, it.w - f.x), h = Math.min(f.bh, it.h - f.y); if (w < 1 || h < 1) return;
+      const cw = Math.ceil(w * pd), ch = Math.ceil(h * pd);
+      if (scr.width !== cw || scr.height !== ch) { scr.width = cw; scr.height = ch; } else sx.clearRect(0, 0, cw, ch);
+      sx.setTransform(1, 0, 0, 1, 0, 0); sx.globalCompositeOperation = 'source-over';
+      if (f.free) sx.globalAlpha = .55;
+      else { sx.globalAlpha = 1; sx.drawImage(it.bmp, f.x * pd, f.y * pd, cw, ch, 0, 0, cw, ch); sx.globalCompositeOperation = 'source-in'; }
+      sx.translate(-nx, -ny); sx.fillStyle = noise[f.c]; sx.fillRect(nx, ny, cw, ch);
+      sx.setTransform(1, 0, 0, 1, 0, 0); sx.globalAlpha = 1; sx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = f.a * a0; ctx.drawImage(scr, 0, 0, cw, ch, ox + f.x, oy + f.y, w, h);
+    } else if (f.t === 'smear') {
+      // 取字的一條細橫帶，往左或往右拉成長長的條紋，越遠越淡
+      const y = Math.max(0, f.y), h = Math.min(f.hh, it.h - y); if (h <= 0) return;
+      const img = it.tints[f.c], src = f.dir > 0 ? Math.max(0, it.gw - 6) : 4;
+      for (let s = 0; s < 3; s++) {
+        ctx.globalAlpha = (.75 - s * .22) * a0;
+        const len = f.len * (s + 1) / 3, dx = f.dir > 0 ? ox + src : ox + src - len;
+        ctx.drawImage(img, src * pd, y * pd, 2 * pd, h * pd, dx, oy + y, len, h);
+      }
+      ctx.globalAlpha = a0; ctx.drawImage(it.bmp, 0, y * pd, it.bmp.width, h * pd, ox, oy + y, it.w, h);
+    } else if (f.t === 'drip') {
+      // 取字底部一小段，往下拉長（像海報「我」字下方的綠色拉長條紋）
+      const img = it.tints[f.c], x = Math.max(0, f.x), w = Math.min(f.ww, it.w - x); if (w < 1) return;
+      const sy = Math.max(0, it.h * .72);
+      ctx.globalAlpha = .85 * a0;
+      ctx.drawImage(img, x * pd, sy * pd, w * pd, 2 * pd, ox + x, oy + sy, w, f.len);
+    } else {
+      ctx.globalAlpha = .75 * a0;
+      for (let x = 0, i = 0; x < f.bw; i++) {
+        const sw = 1 + ((i * 7 + step) % 3);
+        ctx.fillStyle = i % 2 ? 'rgba(30,30,36,.9)' : (i % 5 === 0 ? `rgb(${TINT.y})` : (i % 7 === 0 ? `rgb(${TINT.c})` : 'rgb(240,240,236)'));
+        ctx.fillRect(ox + f.x + x, oy + f.y, sw, f.bh); x += sw;
+      }
+    }
   }
   function visOf(el) {
     if (!el.isConnected || !el.getClientRects().length) return 0;
@@ -482,32 +599,10 @@ const Dust = (() => {
     if (el.closest('#app')) return VIS.app;
     return 1;
   }
-  function spawn(it, n) {
-    const e = it.edge; if (!e || !e.length) return;
-    for (let k = 0; k < n && parts.length < MAX; k++) {
-      const j = (Math.random() * e.length / 2 | 0) * 2;
-      parts.push({ it, x: e[j] + Math.random() * 2 - 1, y: e[j + 1] + Math.random() * 2 - 1,
-        vx: (Math.random() - .5) * 8, vy: (Math.random() - .5) * 8 - 2, age: 0, life: 1.4 + Math.random() * 1.8,
-        s: .5 + Math.random() * 1.1, c: COLORS[Math.random() * COLORS.length | 0], a: .35 + Math.random() * .35 });
-    }
-  }
-  // 開場：粒子從畫面四周旋轉著聚到字的筆畫上，聚好之後淡掉、換成真正的字
-  function assemble(el, count = 1100) {
-    const it = [...items].find(i => i.el === el) || add(el, 1);
-    if (!sample(it)) return;
-    const f = it.fill, n = Math.min(count, f.length / 2), now = performance.now();
-    for (let k = 0; k < n; k++) {
-      const j = (Math.random() * f.length / 2 | 0) * 2;
-      const ang = Math.random() * Math.PI * 2, rad = 140 + Math.random() * Math.max(W, H) * .6;
-      parts.push({ it, asm: true, tx: f[j], ty: f[j + 1], sx: f[j] + Math.cos(ang) * rad, sy: f[j + 1] + Math.sin(ang) * rad,
-        t0: now + Math.random() * 450, dur: 1300 + Math.random() * 650, hold: 380 + Math.random() * 300,
-        sw: (Math.random() - .5) * 2.4, s: .7 + Math.random() * 1.1, c: COLORS[Math.random() * COLORS.length | 0], a: .55 + Math.random() * .4 });
-    }
-  }
-  function frame(now, dt) {
+  function frame(now) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
     if (reduce) return;
-    T += dt;
+    if (now - stepAt > 125) { stepAt = now; step++; nx = Math.random() * 64 | 0; ny = Math.random() * 64 | 0; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (const it of items) {
       if (!it.el.isConnected) { items.delete(it); continue; }
@@ -515,46 +610,17 @@ const Dust = (() => {
       if (it.vis < .02) continue;
       const r = it.el.getBoundingClientRect();
       it.x = r.left; it.y = r.top;
-      if (r.bottom < -30 || r.top > H + 30) { it.vis = 0; continue; }
-      if (!it.edge && !(Fonts.ready && sample(it))) continue;
-      it.acc += it.rate * Math.min(60, it.edge.length / 14) * dt;
-      const n = it.acc | 0; it.acc -= n; spawn(it, n);
+      if (r.bottom < -30 || r.top > H + 30) continue;
+      if (!it.bmp && !(Fonts.ready && sample(it))) continue;
+      if (now >= it.next) spawn(it, now);
+      if (it.fx.length) it.fx = it.fx.filter(f => f.t1 > now);
+      for (const f of it.fx) if ((step + f.seed) % 6) drawFx(it, f);   // 偶爾斷一格，像訊號不穩
     }
-    let w = 0;
-    for (const p of parts) {
-      const it = p.it;
-      if (!it.el.isConnected) continue;
-      let x, y, a;
-      if (p.asm) {
-        const t = (now - p.t0) / p.dur;
-        if (t < 0) { x = p.sx; y = p.sy; a = 0; }
-        else if (t < 1) {
-          const e = 1 - Math.pow(1 - t, 3), sw = (1 - e) * p.sw, cs = Math.cos(sw), sn = Math.sin(sw);
-          const dx = (p.sx - p.tx) * (1 - e), dy = (p.sy - p.ty) * (1 - e);
-          x = p.tx + dx * cs - dy * sn; y = p.ty + dx * sn + dy * cs; a = p.a * Math.min(1, t * 3);
-        } else {
-          const h = (now - p.t0 - p.dur) / p.hold;
-          if (h >= 1) continue;
-          x = p.tx; y = p.ty; a = p.a * (1 - h);
-        }
-      } else {
-        p.age += dt; if (p.age >= p.life) continue;
-        // 跟著一個緩慢旋轉的水流場飄，稍微往上
-        const wx = it.x + p.x, wy = it.y + p.y;
-        const ang = Math.sin(wx * .012 + T * .35) * 1.8 + Math.cos(wy * .011 - T * .28) * 1.8;
-        p.vx += Math.cos(ang) * 16 * dt; p.vy += (Math.sin(ang) * 16 - 5) * dt;
-        p.vx *= 1 - 1.2 * dt; p.vy *= 1 - 1.2 * dt;
-        p.x += p.vx * dt; p.y += p.vy * dt;
-        x = p.x; y = p.y; a = p.a * Math.sin(Math.PI * p.age / p.life);
-      }
-      parts[w++] = p;
-      a *= it.vis; if (a < .01) continue;
-      ctx.fillStyle = `rgba(${p.c},${a.toFixed(3)})`;
-      ctx.fillRect(it.x + x - p.s / 2, it.y + y - p.s / 2, p.s, p.s);
-    }
-    parts.length = w;
+    ctx.globalAlpha = 1;
   }
-  return { add, resample, assemble, frame };
+  // 一段時間內故障變密、變強（開場標題用）
+  function boost(el, ms) { const it = [...items].find(i => i.el === el) || add(el, 1); it.boost = performance.now() + ms; it.next = performance.now() + 200; }
+  return { add, resample, boost, frame };
 })();
 
 /* ---------- 墨流背景（WebGL2）＋ 液態玻璃折射 ----------
@@ -922,26 +988,28 @@ function loop(now) {
   const dt = Math.min(.1, Math.max(0, (now - last) / 1000)); last = now;
   updateVis(dt);
   Ink.frame(now, dt);
-  Dust.frame(now, dt);
+  Glitch.frame(now);
 }
 requestAnimationFrame(loop);
 
-/* ---------- 開場：字體載入 → 粒子聚成標題 → 標題浮現 ---------- */
+/* ---------- 開場：字體載入 → 標題一個字一個字浮現，同時雜訊方框比較密 → 慢慢穩定 ---------- */
 let introEnd = 0;
 async function intro(cat) {
   await Fonts.load(titleText(cat));
   const el = $('#splash-title');
   if (press(el)) {
-    Dust.add(el, .9);
+    Glitch.add(el, 1.2, 2);   // 開場標題：效果最多、最密、最強
     // 等字排好再取樣（畫面在背景時不會有下一格，最多等 150ms）
     await Promise.race([new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise(r => setTimeout(r, 150))]);
-    Dust.assemble(el);
-    setTimeout(() => $('#splash').classList.add('show-title'), 950);
+    Glitch.boost(el, 3400);
+    setTimeout(() => $('#splash').classList.add('show-title'), 250);
   }
   introEnd = performance.now() + 2750;
 }
 
-return { press, pressAll, intro, introLeft: () => introEnd - performance.now(), VIS, DBG };
+// 調整用：Visual.glitchTest(5000) 讓所有標題 5 秒內故障變密，方便看效果
+return { press, pressAll, intro, introLeft: () => introEnd - performance.now(), VIS, DBG,
+         glitchTest: ms => document.querySelectorAll('.press').forEach(el => Glitch.boost(el, ms || 4000)) };
 })();
 </script>
 
