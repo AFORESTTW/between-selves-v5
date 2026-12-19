@@ -5,7 +5,7 @@
 
 ## 目前位置
 
-**第二階段 · v5 已上線（新網址 between-selves-v5）；等落用手機實測、貼上其他要改的地方**
+**第二階段 · v5.1 已推到 v5 網址（版權小字＋三款 QR）；等落把 QR 印出來實測、挑一款**
 
 ### 三個網址（舊的不能再動）
 - v3（第一階段）：https://aforesttw.github.io/between-selves/ → repo `between-selves`（git remote `origin`）。**落指定不改舊連結，不要再推到 origin**
@@ -13,7 +13,7 @@
   - 2026-12-19 推上，tag v4（commit 08133d4）；Pages 建置成功、檔案與 Range 都驗證過
 - v5：https://aforesttw.github.io/between-selves-v5/ → repo `between-selves-v5`（git remote `v5`，**本機 main 現在追蹤 v5/main**）
   - 2026-12-19 推上，tag v5（commit 5b9c507）；Pages 建置成功；index、catalog、grain、ink-base、mp3、封面都 200，mp3 Range 206；手機尺寸開首頁、歌單頁、點歌播放正常，主控台無錯誤；確認 v4 網址內容沒變
-- 之後的版本要推到哪個網址（更新 v5 網址，或再開新的）→ **推之前先問落**；不要再推到 origin 或 v4
+- **落決定（2026-12-19）：之後都更新 v5 網址**（`git push v5 main`）；不要再推到 origin 或 v4。仍照第 7 節：本機測試 → 給落看 → 同意才 push
 
 ### 震動檢查（2026-12-19，推 v4 前）
 - Android 路徑：13 個點擊處逐一按過，每個都震一次（輕 10ms、播放暫停 18ms）；拖曳類手勢程式裡也有震動
@@ -136,3 +136,25 @@ repo：https://github.com/AFORESTTW/between-selves（public，`main` 根目錄�
 
 - 許子寬的封面原圖只有 131×128，放大後會糊；同學給大圖的話放進設定、`py tools/build.py --force` 重跑
 - 本機測試用的 `.claude/launch.json` 是 Claude 開伺服器用的，可以一起上傳，沒有影響
+
+### v5.1（本機，2026-12-19）：版權小字
+- 落要求首頁和內頁底下加一行小字；原文 `RIGHITS`、句點後少空格，修正為 `© 2026 BETWEEN SELVES. ALL RIGHTS RESERVED.`（已告知落）
+- 做法：只用 CSS `#view-home::after`、`#view-album::after`，沒動 JavaScript；等寬字、很淡；窄手機自動縮字距（320px 寬實測一行放得下），還是太寬會平均斷成兩行
+- 備份：`versions/index-v5.html`（＝ tag v5 的 index.html）
+- 推上去時 tag 打 `v5.1`
+
+### QR code（第 6 節，2026-12-19 做好，落說三款都試）
+- 工具：`py tools/make_qr.py [網址]`（需要 segno、Pillow，落已同意安裝，裝在使用者資料夾：**執行時不要加 -I**，不然找不到套件）
+- 產出在 `qr/`：
+  - `home.png`／`home.svg`：標準黑白（4-Q），最穩的備用
+  - `home-A-grain.png`：A 雜訊顆粒方塊（淺底，4-Q，33×33 格）
+  - `home-B-ink.png`：B 中央長體「我」＋墨流暗色（淺底，6-H，41×41 格，中央挖 13×13 格）
+  - `home-C-glitch.png`：C 故障切片＋「我之間 / SCAN TO LISTEN」（黑底亮點＝反白，6-H）
+- 每格 32px，約 10 公分寬印 300dpi 夠用；要印更大跟我說，改 `M` 重跑
+- 規則：定位角、對齊小方框、計時線、格式資訊都不加效果；效果只放資料格
+- 腳本最後會「模擬掃描」：每格中心取樣＋上下左右偏移 0.22 格＋縮小模糊，共 12 種情況，算每區塊錯幾個字 vs 可救幾個
+  - 結果：A 錯 1／可救 13；B 錯 7／14；C 錯 7／14 → 都通過
+  - C 第一版切片錯開 0.3～0.38 格，偏移取樣會錯 19 個字（不通過），改成真的只錯開 0.22～0.24 格、另外疊淡彩殘影看起來更歪
+  - 掃描模擬的讀取順序已用「從方塊解回網址」驗證過（兩種尺寸都解出正確網址）；segno 把 (8, n-9) 標成格式格是誤標，腳本已修正
+- ⚠ 這只是電腦模擬，**一定要印出來用 iPhone 相機、Android 相機、LINE 各掃一次**；C 是反白，最可能有手機掃不到
+- 選做：每首歌一張單曲 QR（`#/a/a1/t/t01`），建議用 A 風格，等落決定

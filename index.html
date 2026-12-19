@@ -98,6 +98,12 @@ html.lock #app{opacity:0}
 .chev{width:20px;height:20px;color:var(--text-2);flex:none;margin-right:4px}
 /* 灰灰淡淡、快要看不到但看得到 */
 .foot{padding:40px 22px 8px;font-size:12px;letter-spacing:.14em;color:rgba(226,222,214,.34);text-align:center}
+/* v5.1：版權小字（只用 CSS 加在首頁、歌單頁最底下，不動程式） */
+#view-home::after,#view-album::after{content:"© 2026 BETWEEN SELVES. ALL RIGHTS RESERVED.";display:block;
+  padding:14px 22px 4px;font:500 min(9.5px,2.75vw)/1.7 ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  letter-spacing:max(.04em,min(.22em,calc((100vw - 48px) / 43 - .62em)));   /* 窄手機自動縮字距，還是太寬就斷成兩行 */
+  color:rgba(226,222,214,.26);text-align:center;text-wrap:balance}
+#view-album::after{padding-top:40px}
 
 /* ---------- 歌單頁 ---------- */
 .album-topbar{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;gap:8px;
