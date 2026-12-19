@@ -5,13 +5,15 @@
 
 ## 目前位置
 
-**第二階段 · v5（雜訊方框）本機做好，還沒 commit／push；等落貼上其他要改的地方**
+**第二階段 · v5 已上線（新網址 between-selves-v5）；等落用手機實測、貼上其他要改的地方**
 
-### 兩個網址（舊的不能再動）
+### 三個網址（舊的不能再動）
 - v3（第一階段）：https://aforesttw.github.io/between-selves/ → repo `between-selves`（git remote `origin`）。**落指定不改舊連結，不要再推到 origin**
 - v4：https://aforesttw.github.io/between-selves-v4/ → repo `between-selves-v4`（git remote `v4`，本機 main 現在追蹤 v4/main）
   - 2026-12-19 推上，tag v4（commit 08133d4）；Pages 建置成功、檔案與 Range 都驗證過
-- 之後的版本要推到哪個網址（同一個 v4 網址更新，或再開新的）→ **推之前先問落**
+- v5：https://aforesttw.github.io/between-selves-v5/ → repo `between-selves-v5`（git remote `v5`，**本機 main 現在追蹤 v5/main**）
+  - 2026-12-19 推上，tag v5（commit 5b9c507）；Pages 建置成功；index、catalog、grain、ink-base、mp3、封面都 200，mp3 Range 206；手機尺寸開首頁、歌單頁、點歌播放正常，主控台無錯誤；確認 v4 網址內容沒變
+- 之後的版本要推到哪個網址（更新 v5 網址，或再開新的）→ **推之前先問落**；不要再推到 origin 或 v4
 
 ### 震動檢查（2026-12-19，推 v4 前）
 - Android 路徑：13 個點擊處逐一按過，每個都震一次（輕 10ms、播放暫停 18ms）；拖曳類手勢程式裡也有震動
