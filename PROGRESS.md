@@ -5,7 +5,7 @@
 
 ## 目前位置
 
-**第二階段 · v5.1 已在 v5 網址；v5.2（手指影響墨流背景）本機做好，等落確認後推到 v5 網址（tag v5.2）**
+**第二階段 · v5.2 已上線（v5 網址）；等落用真手機測：觸控墨流、QR 印出實測**
 
 ### 三個網址（舊的不能再動）
 - v3（第一階段）：https://aforesttw.github.io/between-selves/ → repo `between-selves`（git remote `origin`）。**落指定不改舊連結，不要再推到 origin**
@@ -159,7 +159,7 @@ repo：https://github.com/AFORESTTW/between-selves（public，`main` 根目錄�
 - ⚠ 這只是電腦模擬，**一定要印出來用 iPhone 相機、Android 相機、LINE 各掃一次**；C 是反白，最可能有手機掃不到
 - 選做：每首歌一張單曲 QR（`#/a/a1/t/t01`），建議用 A 風格，等落決定
 
-### v5.2（本機，2026-12-20）：手指順帶影響背景
+### v5.2（2026-12-20 已推到 v5 網址，tag v5.2，commit b9a5d1d）：手指順帶影響背景
 - 落要求：點一下加一滴墨、拖動可以暈染；**不改原有操作邏輯**，只是操作時順帶影響背景
 - 備份：`versions/index-v5.1.html`（＝ tag v5.1 的 index.html）
 - 做法：只改 `Ink` 模組（墨流背景），主程式一行沒動
@@ -171,4 +171,5 @@ repo：https://github.com/AFORESTTW/between-selves（public，`main` 根目錄�
     - 除錯：主控台 `Visual.DBG.touch`（手指狀態）、`Visual.DBG.drops`（等著滴的墨）
   - shader 原本就有 uMouse／uMouseVel／uMouseInk 接口（v4 時固定為 0），這次接上
 - 本機測試（手機尺寸，照原型版）：點一下墨滴位置正確；拖拉一移動就攪動、放開不多滴、停住 0.05 秒推力幾乎歸零；移動 < 8px 仍算點擊；開歌單→點別首留在歌單頁→點同一首開播放器→下一首→關閉→返回都正常，6 次各震一下；主控台無錯誤
+- 線上驗證：Pages 建置成功；線上版點擊滴墨 1 滴、拖拉攪動、版權小字、開歌單都正常，主控台無錯誤；v4 網址沒變
 - ⚠ 要在真手機上試：iOS／Android 捲動時手指軌跡是否順、會不會變燙
