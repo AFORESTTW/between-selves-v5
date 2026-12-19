@@ -5,7 +5,26 @@
 
 ## 目前位置
 
-第一階段 · 5 部署完成 ✅ → 下一步：落用手機實測、6 QR code
+**第二階段 · v4 視覺風格：本機做好，等落看過同意後才 commit、打 tag v4、push**
+（第一階段已上線；QR code 還沒做）
+
+### 第二階段 v4 做了什麼（2026-12-19，落同意改程式）
+- 墨流背景：`ink-flow-v2.html` 的 WebGL2 墨流（參數照預設、拿掉面板與手指互動），底圖抽出成 `media/ink-base.jpg`
+  - 首頁最亮、歌單頁 0.62、播放器 0.5；播放器打開時下面頁面淡出
+  - 不支援 WebGL2 → 自動改靜態主視覺（`html.no-gl`）
+- 液態玻璃：折射在墨流 shader 裡算（iPhone 也看得到）：邊緣往外取樣把墨彎進來、色散、內側暗圈、外緣亮光、中央霧化＋微放大；CSS 負責高光線、染色、落影
+  - 套用：首頁專輯卡、歌曲列（淡）、播放鍵、返回鍵、迷你播放列（另加 CSS 模糊）、資訊卡
+  - 調整用：瀏覽器主控台 `Visual.DBG.glass = 0/1/2`、`Visual.DBG.speed = 0` 暫停墨流
+- 標題字：思源宋體粗體（Google Fonts 的 Noto Serif TC 700，用 `text=` 只下載標題用到的字，免安裝）
+  - 活字效果：逐字歪斜／高低、`media/press-mask.png` 吃墨不均（`tools/make_press_mask.py` 產生）、逐字輕輕浮動
+  - 墨粒子：`#dust` 畫布，從字的邊緣飄散
+  - 套用：首頁標題、「歌單」、專輯卡標題與英文、頁尾（灰淡）、歌單頁大標題與英文
+- 開場：只有墨流＋粒子聚成「我之間 Between Selves」再浮現，3.5 秒（`MIN_SPLASH_MS: 3500`）；進度條、圖示、耳機提示拿掉（落決定）
+- 拿掉：「聲音作品聆聽頁」、首頁專輯小圖、歌單頁大封面（只用 CSS 隱藏）
+- 資訊卡：三張內文一樣 16px，字距 .04em
+- 原本程式只改兩行（開場 3.5 秒、等開場動畫）＋ buildHome／buildAlbum 各加一行 `Visual.pressAll`
+- 測過：開場、首頁、歌單頁、點歌（Spotify 式）、播放器、關閉、返回、單曲網址、#haptics、桌機版；主控台無錯誤
+- ⚠ 還沒在真手機上測：耗電／發熱、流暢度、iPhone 玻璃折射、捲動時折射是否跟得上
 
 **網址：https://aforesttw.github.io/between-selves/**
 repo：https://github.com/AFORESTTW/between-selves（public，`main` 根目錄發布 Pages）
@@ -54,6 +73,8 @@ repo：https://github.com/AFORESTTW/between-selves（public，`main` 根目錄�
 
 ## 下一步
 
+0. 落在本機看 v4（`py tools/serve.py` → http://localhost:8000）→ 同意後：`git add`、commit、`git tag v4`、push（含 tag）
+   → 用手機開線上網址實測效能與玻璃
 1. 落用手機實測線上網址（CLAUDE.md 第 1 節、第 10 節清單），含 `#haptics` 觸覺測試頁
 2. 第 6 節 QR code：需要安裝 `segno`（純 Python、免其他套件）→ 先問落
 3. 同學補交後依「新增歌曲的方法」加入 → commit、push（Pages 會自動更新）
