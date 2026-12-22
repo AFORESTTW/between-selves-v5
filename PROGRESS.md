@@ -5,7 +5,7 @@
 
 ## 目前位置
 
-**v5.3 已推到 v5 網址：新增 4 首作品，共 22 首；另有 1 首整理好、等確認後加入**
+**v5.4 已推到 v5 網址：共 23 首作品**
 
 ### 三個網址（舊的不能再動）
 - v3（第一階段）：https://aforesttw.github.io/between-selves/ → repo `between-selves`（git remote `origin`）。**落指定不改舊連結，不要再推到 origin**
@@ -178,6 +178,11 @@ repo：https://github.com/AFORESTTW/between-selves（public，`main` 根目錄�
   - 在喜之間 t10 徐若凌〈Gallery Loop〉
   - 在樂之間 t06 林廷宇〈意識漫遊〉、t07 張棻映〈平流〉
   - 在哀之間 t06 許博閎〈存在的地方〉
-- 在哀之間 t05 這個編號保留給一首等確認的作品（資料在 `private/hold/`，作法寫在 `private/tracks.json` 的 pending），不要給別人用
+- 在哀之間 t05 於 v5.4 補上
 - 音檔無損複製、已清隱藏標籤；文字與表單逐字相同
 - 封面：a3/t06 是截圖，上緣、左緣各殘留一小點截圖工具的圓點（有原圖再換）
+
+### v5.4（2026-12-22 推到 v5 網址，tag v5.4）：再加 1 首，共 23 首
+- 在哀之間 t05 沈毓馨〈無限循環的陰霾〉（本人已同意公開），排在 t04 和 t06 中間；其他歌曲不變
+- 響度 −11.9 LUFS，比多數歌大聲約 3～4 LU，沒有調（要調需重新編碼，等落決定）
+- 舊版歌單資料備份 `versions/catalog-v3.json`
